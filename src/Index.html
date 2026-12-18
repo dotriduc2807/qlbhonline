@@ -69,6 +69,37 @@
   .modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
   .x { background: none; border: 0; font-size: 22px; cursor: pointer; color: var(--muted); line-height: 1; }
   .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  /* Ô chọn có danh sách (gõ tự do hoặc bấm ▾ để chọn) */
+  /* Phân trang */
+  .pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px;
+    border-top: 1px solid var(--line); font-size: 13.5px; }
+  .pager .pages { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .pager .pages button { min-width: 34px; }
+  .pager .pages button.current { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .pager .gap { padding: 0 4px; color: var(--muted); }
+  .pager select { width: auto; padding: 5px 8px; }
+  /* Nhóm đơn theo ngày / khách hàng */
+  tr.group-row td { background: #f3f4f6; font-weight: 650; padding-top: 9px; padding-bottom: 9px; white-space: normal; }
+  tr.group-row .muted { font-weight: 400; }
+  tr.group-row .btn { margin-left: 8px; }
+  /* Chi tiết khách hàng */
+  .cust-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
+  .cust-stats div { background: #f9fafb; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .cust-stats b { display: block; font-size: 16px; margin-top: 2px; }
+  .combo { position: relative; }
+  .combo input { padding-right: 38px; }
+  .combo-btn { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 36px; border: 0; border-left: 1px solid var(--line);
+    border-radius: 0 7px 7px 0; background: #f9fafb; color: var(--muted); font-size: 13px; cursor: pointer; }
+  .combo-btn:hover { background: #f3f4f6; color: var(--text, #111827); }
+  .combo-list { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60; max-height: 240px;
+    overflow-y: auto; background: #fff; border: 1px solid #d1d5db; border-radius: 8px; box-shadow: 0 10px 24px rgba(0,0,0,.14); padding: 4px 0; }
+  .combo.open .combo-list { display: block; }
+  .combo-list div { padding: 9px 12px; cursor: pointer; }
+  .combo-list div:hover, .combo-list div.active { background: #eff6ff; }
+  .combo-list div.sel { font-weight: 650; }
+  .combo-list .combo-add { color: var(--primary); font-weight: 600; border-bottom: 1px solid var(--line); }
+  .combo-list .combo-empty { color: var(--muted); cursor: default; }
+  .combo-list .combo-empty:hover { background: none; }
   .form-grid .full { grid-column: 1 / -1; }
   @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
   label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
@@ -208,6 +239,11 @@
                     white-space: normal; text-align: right; min-width: 0; }
     table.list td::before { content: attr(data-label); color: var(--muted); font-size: 12.5px; text-align: left; flex-shrink: 0; }
     table.list td[data-label=""] { justify-content: flex-end; padding-top: 8px; }
+    table.list tr.group-row { background: none; border: 0; padding: 10px 2px 4px; margin: 0; }
+    table.list tr.group-row td { display: block; background: none; text-align: left; padding: 0; }
+    table.list tr.group-row td::before { display: none; }
+    .pager { border-top: 0; padding: 6px 0 12px; }
+    .cust-stats { grid-template-columns: 1fr 1fr; }
     table.list td[data-label=""]::before { display: none; }
     table.list td:first-child { font-weight: 650; }
 
@@ -284,6 +320,11 @@
       <h2>Đơn hàng</h2>
       <input id="orderSearch" placeholder="Tìm mã đơn, tên, SĐT…" oninput="renderOrders()">
       <select id="orderStatusFilter" onchange="renderOrders()"></select>
+      <select id="orderGroup" onchange="renderOrders()" title="Nhóm đơn hàng">
+        <option value="">Không nhóm</option>
+        <option value="day">Nhóm theo ngày</option>
+        <option value="customer">Nhóm theo khách hàng</option>
+      </select>
       <button class="btn primary" onclick="openOrderForm()">+ Tạo đơn</button>
     </div>
     <div class="card table-wrap" id="ordersTable"></div>
@@ -330,6 +371,10 @@
       <select id="importFilter" onchange="renderImports()">
         <option value="">Tất cả</option>
         <option value="debt">Còn nợ</option>
+      </select>
+      <select id="importGroup" onchange="renderImports()" title="Nhóm phiếu nhập">
+        <option value="">Không nhóm</option>
+        <option value="supplier">Nhóm theo nhà cung cấp</option>
       </select>
       <button class="btn primary" id="importAddBtn" onclick="importAdd()">+ Phiếu nhập</button>
     </div>
@@ -453,6 +498,100 @@ function dayKey(d) { d = new Date(d); return d.getFullYear() + '-' + (d.getMonth
 function badge(st) { return '<span class="badge b-' + esc(String(st).replace(/\s+/g, '-')) + '">' + esc(st) + '</span>'; }
 function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'); }
 function match(q, fields) { q = norm(q).trim(); return !q || fields.some(function (f) { return norm(f).indexOf(q) >= 0; }); }
+/**
+ * Ô chọn có danh sách: gõ tự do (lọc theo chữ gõ, không cần dấu) hoặc bấm ▾ / bấm vào ô để xem đủ danh sách.
+ * attrs: thuộc tính của <input> (name, oninput...); list: các giá trị gợi ý.
+ * Thay cho <datalist>, vì datalist chỉ hiện các mục khớp chữ đang có trong ô và hiển thị khác nhau giữa các trình duyệt.
+ */
+function combo(attrs, value, list, placeholder) {
+  return '<div class="combo"><input ' + attrs + ' autocomplete="off" role="combobox" value="' + esc(value || '') + '"' +
+    (placeholder ? ' placeholder="' + esc(placeholder) + '"' : '') + '>' +
+    '<button type="button" class="combo-btn" tabindex="-1" aria-label="Mở danh sách">▼</button>' +
+    '<div class="combo-list"><div class="combo-add" data-add hidden></div>' +
+    list.map(function (v) { return '<div data-v="' + esc(v) + '">' + esc(v) + '</div>'; }).join('') +
+    '<div class="combo-empty" hidden>Chưa có mục nào. Gõ để thêm mới.</div></div></div>';
+}
+function comboShow(box, filter) {
+  var input = box.querySelector('input'), shown = 0, typed = input.value.trim(), exact = false;
+  box.querySelectorAll('.combo-list [data-v]:not([data-add])').forEach(function (d) {
+    var ok = !filter || match(input.value, [d.dataset.v]);
+    d.hidden = !ok; d.classList.remove('active');
+    d.classList.toggle('sel', d.dataset.v === input.value);
+    if (norm(d.dataset.v).trim() === norm(typed)) exact = true;
+    if (ok) shown++;
+  });
+  // Chữ gõ chưa có trong danh sách -> mục "+ Thêm mới" ở đầu danh sách
+  var add = box.querySelector('.combo-add');
+  add.hidden = !typed || exact;
+  add.classList.remove('active');
+  add.dataset.v = typed;
+  add.textContent = '＋ Thêm mới: “' + typed + '”';
+  box.querySelector('.combo-empty').hidden = shown > 0 || !add.hidden;
+  document.querySelectorAll('.combo.open').forEach(function (b) { if (b !== box) b.classList.remove('open'); });
+  box.classList.add('open');
+  var sel = box.querySelector('.combo-list .sel:not([hidden])');
+  if (sel && !filter) sel.scrollIntoView({ block: 'nearest' });
+}
+function comboClose(box) { if (box) box.classList.remove('open'); }
+function comboPick(box, v, isNew) {
+  var input = box.querySelector('input');
+  input.value = v;
+  if (isNew) {
+    // Giá trị mới: thêm vào danh sách của ô này (lưu thật khi lưu form)
+    var d = document.createElement('div');
+    d.dataset.v = v; d.textContent = v;
+    box.querySelector('.combo-add').after(d);
+    toast('Đã thêm mới “' + v + '”, sẽ được lưu khi bấm Lưu');
+  }
+  comboClose(box);
+  input.dataset.picking = '1';
+  input.dispatchEvent(new Event('input', { bubbles: true })); // để các xử lý oninput (vd. chọn khách) chạy
+  delete input.dataset.picking;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.addEventListener('click', function (e) {
+  var box = e.target.closest && e.target.closest('.combo');
+  document.querySelectorAll('.combo.open').forEach(function (b) { if (b !== box) comboClose(b); });
+  if (!box) return;
+  if (e.target.closest('.combo-btn')) {
+    if (box.classList.contains('open')) comboClose(box);
+    else { comboShow(box, false); box.querySelector('input').focus(); }
+  } else if (e.target.closest('.combo-list [data-v]')) {
+    var item = e.target.closest('[data-v]');
+    comboPick(box, item.dataset.v, item.hasAttribute('data-add'));
+  } else if (e.target.tagName === 'INPUT' && !box.classList.contains('open')) {
+    comboShow(box, false);
+  }
+});
+document.addEventListener('input', function (e) {
+  var box = e.target.closest && e.target.closest('.combo');
+  if (box && !e.target.dataset.picking) comboShow(box, true);
+});
+document.addEventListener('keydown', function (e) {
+  var box = e.target.closest && e.target.closest('.combo');
+  if (!box) return;
+  var open = box.classList.contains('open');
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!open) return comboShow(box, false);
+    var items = Array.prototype.filter.call(box.querySelectorAll('.combo-list [data-v]'), function (d) { return !d.hidden; });
+    if (!items.length) return;
+    var i = items.findIndex(function (d) { return d.classList.contains('active'); });
+    if (i >= 0) items[i].classList.remove('active');
+    i = e.key === 'ArrowDown' ? Math.min(items.length - 1, i + 1) : Math.max(0, i - 1);
+    items[i].classList.add('active');
+    items[i].scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && open) {
+    // Enter khi chưa chọn mục nào: chữ gõ là giá trị mới thì thêm mới luôn
+    var a = box.querySelector('.combo-list .active') || box.querySelector('.combo-add:not([hidden])');
+    if (a) { e.preventDefault(); comboPick(box, a.dataset.v, a.hasAttribute('data-add')); } else comboClose(box);
+  } else if (e.key === 'Escape' && open) {
+    e.stopPropagation(); // chỉ đóng danh sách, không đóng form
+    comboClose(box);
+  } else if (e.key === 'Tab') {
+    comboClose(box);
+  }
+}, true);
 function options(list, selected) {
   return list.map(function (v) { return '<option' + (v === selected ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('');
 }
@@ -469,6 +608,66 @@ function table(headers, rows, emptyText, compact) {
     return '<th' + cls + '>' + labels[i] + '</th>';
   }).join('') + '</tr></thead><tbody>' + body.join('') + '</tbody></table>';
 }
+/* ----- Phân trang: chỉ vẽ các dòng của trang đang xem, danh sách dài vẫn nhanh ----- */
+var PAGE_SIZES = [20, 50, 100];
+var PAGES = {};    // key -> { page, sig }
+var PAGE_RENDER = {}; // key -> hàm vẽ lại danh sách đó
+function pageSize() {
+  var n = 0;
+  try { n = Number(localStorage.getItem('qlbh.pageSize')); } catch (e) { /* bỏ qua */ }
+  return PAGE_SIZES.indexOf(n) >= 0 ? n : PAGE_SIZES[0];
+}
+/**
+ * Cắt danh sách theo trang. sig = chuỗi mô tả bộ lọc hiện tại: đổi bộ lọc / từ khóa thì về trang 1.
+ * Trả về { rows: các dòng của trang, pager: HTML thanh chuyển trang ('' nếu chỉ có 1 trang) }.
+ */
+function paginate(key, rows, sig, render) {
+  if (render) PAGE_RENDER[key] = render;
+  var st = PAGES[key] || (PAGES[key] = { page: 1, sig: sig });
+  if (st.sig !== sig) { st.page = 1; st.sig = sig; }
+  var size = pageSize(), pages = Math.max(1, Math.ceil(rows.length / size));
+  if (st.page > pages) st.page = pages;
+  var start = (st.page - 1) * size;
+  return { rows: rows.slice(start, start + size), pager: pagerHtml(key, st.page, pages, start, rows.length, size) };
+}
+function pagerHtml(key, page, pages, start, count, size) {
+  if (count <= PAGE_SIZES[0]) return '';
+  var btn = function (n, label) {
+    return '<button type="button" class="btn sm"' +
+      (n < 1 || n > pages ? ' disabled' : ' onclick="goPage(\'' + key + '\',' + n + ')"') + '>' + label + '</button>';
+  };
+  // Số trang gọn: 1 … 4 5 6 … 10
+  var nums = [], last = 0;
+  for (var i = 1; i <= pages; i++) {
+    if (i === 1 || i === pages || Math.abs(i - page) <= 1) {
+      if (i - last > 1) nums.push('<span class="gap">…</span>');
+      nums.push(i === page ? '<button type="button" class="btn sm current" disabled>' + i + '</button>' : btn(i, i));
+      last = i;
+    }
+  }
+  return '<div class="pager"><span class="muted">' + (start + 1) + '–' + Math.min(start + size, count) + ' / ' + count + '</span>' +
+    '<div class="pages">' + btn(page - 1, '‹ Trước') + nums.join('') + btn(page + 1, 'Sau ›') + '</div>' +
+    '<select onchange="setPageSize(this.value)" title="Số dòng mỗi trang">' + PAGE_SIZES.map(function (n) {
+      return '<option value="' + n + '"' + (n === size ? ' selected' : '') + '>' + n + ' / trang</option>';
+    }).join('') + '</select></div>';
+}
+function goPage(key, n) {
+  (PAGES[key] || (PAGES[key] = { sig: '' })).page = n;
+  if (PAGE_RENDER[key]) PAGE_RENDER[key]();
+  var pager = document.querySelector('[data-pager="' + key + '"]');
+  if (pager && pager.getBoundingClientRect().top < 0) pager.scrollIntoView({ block: 'start' });
+}
+function setPageSize(n) {
+  try { localStorage.setItem('qlbh.pageSize', String(n)); } catch (e) { /* bỏ qua */ }
+  Object.keys(PAGES).forEach(function (k) { PAGES[k].page = 1; });
+  Object.keys(PAGE_RENDER).forEach(function (k) { if (k.indexOf('modal:') !== 0) PAGE_RENDER[k](); });
+  if (PAGE_RENDER['modal:cust'] && $('overlay').classList.contains('open') && $('custDetail')) PAGE_RENDER['modal:cust']();
+}
+/** Bảng có phân trang: đặt mốc data-pager để cuộn lên đầu bảng khi chuyển trang. */
+function pagedTable(key, headers, p, emptyText) {
+  return '<div data-pager="' + key + '"></div>' + table(headers, p.rows, emptyText) + p.pager;
+}
+
 var toastTimer;
 /** kind: true = lỗi (đỏ), 'warn' = cảnh báo (vàng), bỏ trống = thông báo thường. */
 function toast(msg, kind) {
@@ -882,7 +1081,8 @@ function renderProducts() {
   var rows = S.products.filter(function (p) {
     return (filter !== 'low' || needRestock(p)) && (filter !== 'exp' || expSet[p.MaSP]) && match(q, [p.MaSP, p.TenSP, p.DanhMuc]);
   });
-  $('productsTable').innerHTML = table(['Mã', 'Tên sản phẩm', 'Danh mục', 'ĐVT', '#Giá nhập', '#Giá bán', '#Tồn kho', '#Tối thiểu', 'Hạn dùng gần nhất', ''], rows.map(function (p) {
+  var pg = paginate('products', rows, q + '|' + filter, renderProducts);
+  pg.rows = pg.rows.map(function (p) {
     var low = needRestock(p), dflt = p.TonToiThieu === '' || p.TonToiThieu == null;
     return '<tr><td>' + esc(p.MaSP) + '</td><td class="wrap">' + esc(p.TenSP) + '</td><td>' + esc(p.DanhMuc) + '</td><td>' + esc(p.DonVi) +
       '</td><td class="num">' + money(p.GiaNhap) + '</td><td class="num">' + money(p.GiaBan) +
@@ -891,7 +1091,8 @@ function renderProducts() {
       '</td>' + expiryCell(nearestLot(p)) + '<td class="num actions"><button class="btn sm" onclick="openImportForm(\'' + esc(p.MaSP) + '\')">Nhập</button> ' +
       '<button class="btn sm" onclick="openProductForm(\'' + esc(p.MaSP) + '\')">Sửa</button> ' +
       '<button class="btn sm danger" onclick="removeProduct(\'' + esc(p.MaSP) + '\')">Xóa</button></td></tr>';
-  }), filter === 'low' ? 'Không có sản phẩm nào cần nhập hàng 🎉' : filter === 'exp' ? 'Không có sản phẩm nào sắp hết hạn 🎉' :
+  });
+  $('productsTable').innerHTML = pagedTable('products', ['Mã', 'Tên sản phẩm', 'Danh mục', 'ĐVT', '#Giá nhập', '#Giá bán', '#Tồn kho', '#Tối thiểu', 'Hạn dùng gần nhất', ''], pg, filter === 'low' ? 'Không có sản phẩm nào cần nhập hàng 🎉' : filter === 'exp' ? 'Không có sản phẩm nào sắp hết hạn 🎉' :
     'Chưa có sản phẩm. Bấm “+ Thêm sản phẩm”.');
 }
 var CATEGORIES = ['Quần áo', 'Giày dép', 'Túi xách', 'Phụ kiện', 'Mỹ phẩm', 'Chăm sóc cá nhân', 'Thực phẩm', 'Đồ uống',
@@ -907,10 +1108,9 @@ function openProductForm(ma) {
     '<form id="f" class="form-grid" onsubmit="return false">' +
     (ma ? '<input type="hidden" name="MaSP" value="' + esc(p.MaSP) + '">' : '') +
     '<div><label>Mã SP</label><input value="' + (ma ? esc(p.MaSP) : 'Tự sinh khi lưu') + '" disabled></div>' +
-    '<div><label>Đơn vị tính</label><input name="DonVi" list="units" autocomplete="off" value="' + esc(p.DonVi || 'Cái') +
-      '" onfocus="this.select()"><datalist id="units">' + options(units) + '</datalist></div>' +
+    '<div><label>Đơn vị tính</label>' + combo('name="DonVi" onfocus="this.select()"', p.DonVi || 'Cái', units) + '</div>' +
     '<div class="full"><label>Tên sản phẩm *</label><input name="TenSP" required value="' + esc(p.TenSP) + '"></div>' +
-    '<div class="full"><label>Danh mục</label><input name="DanhMuc" list="cats" autocomplete="off" placeholder="Chọn hoặc gõ danh mục mới" value="' + esc(p.DanhMuc) + '"><datalist id="cats">' + options(categories) + '</datalist></div>' +
+    '<div class="full"><label>Danh mục</label>' + combo('name="DanhMuc"', p.DanhMuc, categories, 'Chọn hoặc gõ danh mục mới') + '</div>' +
     '<div><label>Giá nhập</label><input name="GiaNhap" type="number" min="0" value="' + esc(p.GiaNhap || 0) + '"></div>' +
     '<div><label>Giá bán</label><input name="GiaBan" type="number" min="0" value="' + esc(p.GiaBan || 0) + '"></div>' +
     '<div><label>Tồn kho</label><input name="TonKho" type="number" min="0" value="' + esc(p.TonKho || 0) + '">' +
@@ -956,14 +1156,69 @@ function renderCustomers() {
   var debtors = S.customers.filter(function (c) { return debtOf(c) > 0; });
   $('customerSummary').innerHTML = debtors.length
     ? 'Khách còn nợ: <b class="debt">' + money(total(debtors, debtOf)) + '</b> · ' + debtors.length + ' khách' : '';
-  $('customersTable').innerHTML = table(['Mã', 'Tên khách hàng', 'SĐT', 'Địa chỉ', '#Số đơn', '#Tổng mua', '#Còn nợ', ''], rows.map(function (c) {
-    var s = st[c.MaKH] || { n: 0, total: 0, debt: 0 };
-    return '<tr><td>' + esc(c.MaKH) + '</td><td>' + esc(c.TenKH) + '</td><td>' + esc(c.SDT) + '</td><td class="wrap">' + esc(c.DiaChi) +
-      '</td><td class="num">' + s.n + '</td><td class="num">' + money(s.total) + '</td>' + debtCell(s.debt) +
-      '<td class="num actions">' + (s.debt > 0 ? '<button class="btn sm primary" onclick="openCollectForm(\'' + esc(c.MaKH) + '\')">Thu nợ</button> ' : '') +
-      '<button class="btn sm" onclick="openCustomerForm(\'' + esc(c.MaKH) + '\')">Sửa</button> ' +
-      '<button class="btn sm danger" onclick="removeCustomer(\'' + esc(c.MaKH) + '\')">Xóa</button></td></tr>';
-  }), onlyDebt ? 'Không có khách nào còn nợ 🎉' : 'Chưa có khách hàng. Khách sẽ được tự thêm khi tạo đơn.');
+  var pg = paginate('customers', rows, q + '|' + onlyDebt, renderCustomers);
+  pg.rows = pg.rows.map(function (c) {
+    var s = st[c.MaKH] || { n: 0, total: 0, debt: 0 }, ma = esc(c.MaKH);
+    // Bấm vào dòng: xem chi tiết khách và các đơn đã mua
+    return '<tr class="clickable" onclick="openCustomerDetail(\'' + ma + '\')"><td>' + ma + '</td><td>' + esc(c.TenKH) + '</td><td>' + esc(c.SDT) +
+      '</td><td class="wrap">' + esc(c.DiaChi) + '</td><td class="num">' + s.n + '</td><td class="num">' + money(s.total) + '</td>' + debtCell(s.debt) +
+      '<td class="num actions" onclick="event.stopPropagation()"><button class="btn sm" onclick="openCustomerDetail(\'' + ma + '\')">Đơn đã mua</button> ' +
+      (s.debt > 0 ? '<button class="btn sm primary" onclick="openCollectForm(\'' + ma + '\')">Thu nợ</button> ' : '') +
+      '<button class="btn sm" onclick="openCustomerForm(\'' + ma + '\')">Sửa</button> ' +
+      '<button class="btn sm danger" onclick="removeCustomer(\'' + ma + '\')">Xóa</button></td></tr>';
+  });
+  $('customersTable').innerHTML = pagedTable('customers', ['Mã', 'Tên khách hàng', 'SĐT', 'Địa chỉ', '#Số đơn', '#Tổng mua', '#Còn nợ', ''], pg,
+    onlyDebt ? 'Không có khách nào còn nợ 🎉' : 'Chưa có khách hàng. Khách sẽ được tự thêm khi tạo đơn.');
+}
+/** Chi tiết khách hàng: thông tin, thống kê mua hàng và các đơn đã mua (bấm đơn để xem chi tiết đơn). */
+function openCustomerDetail(maKH) {
+  var c = S.customers.find(function (x) { return x.MaKH === maKH; });
+  if (!c) return toast('Không tìm thấy khách hàng ' + maKH, true);
+  var orders = S.orders.filter(function (o) { return o.MaKH === maKH; })
+    .sort(function (a, b) { return new Date(b.NgayDat) - new Date(a.NgayDat); });
+  var valid = orders.filter(function (o) { return o.TrangThai !== 'Đã hủy'; });
+  var bought = total(valid, function (o) { return num(o.TongTien); });
+  var paid = total(valid, function (o) { return num(o.DaThu); });
+  var debt = total(orders, function (o) { return num(o.ConNo); });
+  var ma = esc(maKH);
+  var render = function () {
+    var pg = paginate('modal:cust', orders, maKH);
+    pg.rows = pg.rows.map(function (o) {
+      return '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + fmtDate(o.NgayDat, true) +
+        '</td><td>' + esc(o.KenhBan) + '</td><td class="num">' + money(o.TongTien) + '</td><td class="wrap">' + payCell(o) +
+        '</td><td>' + badge(o.TrangThai) + '</td></tr>';
+    });
+    $('custOrders').innerHTML = pagedTable('modal:cust', ['Mã đơn', 'Ngày', 'Kênh', '#Tổng tiền', 'Thanh toán', 'Trạng thái'], pg, 'Khách chưa có đơn hàng nào.');
+  };
+  openModal(modalShell('Khách hàng: ' + esc(c.TenKH),
+    '<div id="custDetail"><div class="kv">' +
+    '<div class="k">Mã khách</div><div>' + ma + '</div>' +
+    (c.SDT ? '<div class="k">SĐT</div><div>' + esc(c.SDT) + '</div>' : '') +
+    (c.DiaChi ? '<div class="k">Địa chỉ</div><div>' + esc(c.DiaChi) + '</div>' : '') +
+    (c.Email ? '<div class="k">Email</div><div>' + esc(c.Email) + '</div>' : '') +
+    (c.GhiChu ? '<div class="k">Ghi chú</div><div>' + esc(c.GhiChu) + '</div>' : '') + '</div>' +
+    '<div class="cust-stats"><div><span class="muted">Số đơn</span><b>' + valid.length + (orders.length > valid.length ? ' <span class="muted">(+' + (orders.length - valid.length) + ' hủy)</span>' : '') + '</b></div>' +
+    '<div><span class="muted">Tổng mua</span><b>' + money(bought) + '</b></div>' +
+    '<div><span class="muted">Đã trả</span><b>' + money(paid) + '</b></div>' +
+    '<div><span class="muted">Còn nợ</span><b class="' + (debt > 0 ? 'debt' : '') + '">' + money(debt) + '</b></div></div>' +
+    (orders.length ? '<p class="muted note">Mua lần đầu ' + fmtDate(orders[orders.length - 1].NgayDat) + ', gần nhất ' + fmtDate(orders[0].NgayDat) +
+      '. Bấm vào đơn để xem chi tiết.</p>' : '') +
+    '<div class="card table-wrap" id="custOrders"></div></div>',
+    '<button class="btn" onclick="closeModal()">Đóng</button>' +
+    '<button class="btn" onclick="openCustomerForm(\'' + ma + '\')">Sửa</button>' +
+    (debt > 0 ? '<button class="btn" onclick="openCollectForm(\'' + ma + '\')">Thu nợ</button>' : '') +
+    '<button class="btn primary" onclick="newOrderFor(\'' + ma + '\')">+ Tạo đơn</button>'), true);
+  PAGE_RENDER['modal:cust'] = render;
+  render();
+}
+/** Tạo đơn mới với khách đã chọn sẵn. */
+function newOrderFor(maKH) {
+  var c = S.customers.find(function (x) { return x.MaKH === maKH; });
+  openOrderForm();
+  if (!c || !$('f') || !$('f').TenKH) return;
+  var input = $('f').TenKH;
+  input.value = c.TenKH + (c.SDT ? ' - ' + c.SDT : '');
+  pickCustomer(input);
 }
 function openCustomerForm(ma) {
   var c = ma ? S.customers.find(function (x) { return x.MaKH === ma; }) : {};
@@ -1022,15 +1277,60 @@ function submitCollect(btn) {
 
 /* ================= Đơn hàng ================= */
 function renderOrders() {
-  var q = $('orderSearch').value, st = $('orderStatusFilter').value;
+  var q = $('orderSearch').value, st = $('orderStatusFilter').value, group = $('orderGroup').value;
   var rows = S.orders.filter(function (o) {
     return (!st || o.TrangThai === st || (st === '__debt' && num(o.ConNo) > 0)) && match(q, [o.MaDH, o.TenKH, o.SDT, o.KenhBan]);
-  }).slice().reverse();
-  $('ordersTable').innerHTML = table(['Mã đơn', 'Ngày', 'Khách hàng', 'SĐT', 'Kênh', '#Tổng tiền', 'Thanh toán', 'Trạng thái'], rows.map(function (o) {
-    return '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + fmtDate(o.NgayDat, true) +
+  }).sort(function (a, b) { return new Date(b.NgayDat) - new Date(a.NgayDat); }); // mới nhất trước
+
+  // Nhóm: theo ngày đặt, hoặc theo khách (khách có đơn gần nhất lên trước, trong nhóm đơn mới nhất trước)
+  var keyOf = group === 'day' ? function (o) { return dayKey(o.NgayDat); }
+    : group === 'customer' ? function (o) { return o.MaKH || ('ten:' + o.TenKH); } : null;
+  var groups = {};
+  if (keyOf) {
+    rows.forEach(function (o, i) {
+      var k = keyOf(o), g = groups[k] || (groups[k] = { first: i, n: 0, total: 0, debt: 0, o: o });
+      g.n++; g.debt += num(o.ConNo);
+      if (o.TrangThai !== 'Đã hủy') g.total += num(o.TongTien);
+    });
+    if (group === 'customer') {
+      rows = rows.slice().sort(function (a, b) { return groups[keyOf(a)].first - groups[keyOf(b)].first; });
+    }
+    rows.forEach(function (o, i) { var g = groups[keyOf(o)]; if (g.start === undefined) g.start = i; });
+  }
+  var headers = ['Mã đơn', 'Ngày', 'Khách hàng', 'SĐT', 'Kênh', '#Tổng tiền', 'Thanh toán', 'Trạng thái'];
+  var pg = paginate('orders', rows, q + '|' + st + '|' + group, renderOrders);
+  var out = [], prev = null;
+  pg.rows.forEach(function (o, i) {
+    if (keyOf && keyOf(o) !== prev) {
+      prev = keyOf(o);
+      out.push(groupRow(group, groups[prev], headers.length, i === 0 && groups[prev].start < (PAGES.orders.page - 1) * pageSize()));
+    }
+    out.push('<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + fmtDate(o.NgayDat, true) +
       '</td><td>' + esc(o.TenKH) + '</td><td>' + esc(o.SDT) + '</td><td>' + esc(o.KenhBan) + '</td><td class="num">' + money(o.TongTien) +
-      '</td><td class="wrap">' + payCell(o) + '</td><td><span class="st-cell">' + badge(o.TrangThai) + nextStatusBtn(o) + '</span></td></tr>';
-  }), S.orders.length ? 'Không có đơn phù hợp' : 'Chưa có đơn hàng. Bấm “+ Tạo đơn”.');
+      '</td><td class="wrap">' + payCell(o) + '</td><td><span class="st-cell">' + badge(o.TrangThai) + nextStatusBtn(o) + '</span></td></tr>');
+  });
+  pg.rows = out;
+  $('ordersTable').innerHTML = pagedTable('orders', headers, pg, S.orders.length ? 'Không có đơn phù hợp' : 'Chưa có đơn hàng. Bấm “+ Tạo đơn”.');
+}
+var WEEKDAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
+function dayKey(v) {
+  var d = new Date(v); if (isNaN(d)) return '';
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+/** Dòng tiêu đề nhóm: ngày (hoặc khách) · số đơn · tổng tiền · còn nợ. cont = nhóm bắt đầu từ trang trước. */
+function groupRow(group, g, cols, cont) {
+  var o = g.o, title;
+  if (group === 'day') {
+    var d = new Date(o.NgayDat), today = dayKey(new Date()), y = new Date(); y.setDate(y.getDate() - 1);
+    var k = dayKey(o.NgayDat);
+    title = (k === today ? 'Hôm nay, ' : k === dayKey(y) ? 'Hôm qua, ' : WEEKDAYS[d.getDay()] + ', ') + fmtDate(o.NgayDat);
+  } else {
+    title = '👤 ' + esc(o.TenKH) + (o.SDT ? ' · ' + esc(o.SDT) : '');
+  }
+  return '<tr class="group-row"><td colspan="' + cols + '">' + title + (cont ? ' <span class="muted">(tiếp)</span>' : '') +
+    '<span class="muted"> · ' + g.n + ' đơn · ' + money(g.total) + (g.debt > 0 ? ' · còn nợ <b class="debt">' + money(g.debt) + '</b>' : '') + '</span>' +
+    (group === 'customer' && o.MaKH ? '<button class="btn sm" onclick="openCustomerDetail(\'' + esc(o.MaKH) + '\')">Xem khách</button>' : '') +
+    '</td></tr>';
 }
 
 /* ----- Chuyển trạng thái đơn ----- */
@@ -1084,12 +1384,10 @@ function setOrderStatus(ma, st, btn, inDetail) {
 
 function openOrderForm() {
   if (!S.products.length) return toast('Hãy thêm sản phẩm trước khi tạo đơn', true);
-  var custList = S.customers.map(function (c) {
-    return '<option value="' + esc(c.TenKH + (c.SDT ? ' - ' + c.SDT : '')) + '">';
-  }).join('');
+  var custList = S.customers.map(function (c) { return c.TenKH + (c.SDT ? ' - ' + c.SDT : ''); });
   openModal(modalShell('Tạo đơn hàng',
     '<form id="f" class="form-grid" onsubmit="return false"><input type="hidden" name="MaKH">' +
-    '<div class="full"><label>Khách hàng * (chọn khách cũ hoặc nhập tên mới)</label><input name="TenKH" list="custs" autocomplete="off" oninput="pickCustomer(this)"><datalist id="custs">' + custList + '</datalist>' +
+    '<div class="full"><label>Khách hàng * (chọn khách cũ hoặc nhập tên mới)</label>' + combo('name="TenKH" oninput="pickCustomer(this)"', '', custList, 'Chọn khách cũ hoặc gõ tên khách mới') +
     '<div class="ln-hint" id="custDebtHint"></div></div>' +
     '<div><label>Số điện thoại</label><input name="SDT"></div>' +
     '<div><label>Kênh bán</label><select name="KenhBan">' + options(S.channels) + '</select></div>' +
@@ -1240,7 +1538,8 @@ function openOrderDetail(ma) {
         orderQrHtml(o) + '</details>' : '');
     $('modal').innerHTML = modalShell('Đơn hàng ' + esc(ma) + ' ' + badge(o.TrangThai),
       '<div class="kv"><div class="k">Ngày đặt</div><div>' + fmtDate(o.NgayDat, true) + '</div>' +
-      '<div class="k">Khách hàng</div><div>' + esc(o.TenKH) + ' <span class="muted">(' + esc(o.MaKH) + ')</span></div>' +
+      '<div class="k">Khách hàng</div><div>' + esc(o.TenKH) + ' <span class="muted">(' + esc(o.MaKH) + ')</span>' +
+      (o.MaKH ? ' · <a href="#" onclick="openCustomerDetail(\'' + esc(o.MaKH) + '\');return false">Xem các đơn của khách</a>' : '') + '</div>' +
       '<div class="k">SĐT</div><div>' + esc(o.SDT) + '</div><div class="k">Địa chỉ</div><div>' + esc(o.DiaChi) + '</div>' +
       '<div class="k">Kênh bán</div><div>' + esc(o.KenhBan) + '</div></div>' +
       '<label>Trạng thái đơn (bấm để chuyển)</label>' + statusBar(o) +
@@ -1403,6 +1702,7 @@ function setImportView(v) {
   importView = v;
   document.querySelectorAll('#importSeg button').forEach(function (b) { b.classList.toggle('active', b.dataset.v === v); });
   $('importAddBtn').textContent = v === 'imports' ? '+ Phiếu nhập' : '+ Nhà cung cấp';
+  $('importGroup').hidden = v !== 'imports'; // nhóm chỉ áp dụng cho danh sách phiếu nhập
   renderImports();
 }
 function importAdd() { if (importView === 'imports') openImportForm(); else openSupplierForm(); }
@@ -1413,31 +1713,67 @@ function renderImports() {
   if (importView === 'suppliers') {
     var bought = sumBy(S.imports, 'MaNCC', function (e) { return num(e.ThanhTien); });
     var paid = sumBy(S.imports, 'MaNCC', function (e) { return num(e.DaTra); });
-    $('importsTable').innerHTML = table(['Mã', 'Nhà cung cấp', 'SĐT', '#Tổng nhập', '#Đã trả', '#Còn nợ', ''],
-      S.suppliers.filter(function (s) { return !onlyDebt || debts[s.MaNCC] > 0; }).map(function (s) {
+    var sp = paginate('suppliers', S.suppliers.filter(function (s) { return !onlyDebt || debts[s.MaNCC] > 0; }), String(onlyDebt), renderImports);
+    sp.rows = sp.rows.map(function (s) {
         var d = debts[s.MaNCC] || 0;
         return '<tr><td>' + esc(s.MaNCC) + '</td><td class="wrap">' + esc(s.TenNCC) + '</td><td>' + esc(s.SDT) +
           '</td><td class="num">' + money(bought[s.MaNCC] || 0) + '</td><td class="num">' + money(paid[s.MaNCC] || 0) + '</td>' + debtCell(d) +
           '<td class="num actions">' + (d > 0 ? '<button class="btn sm primary" onclick="openSupplierPay(\'' + esc(s.MaNCC) + '\')">Trả nợ</button> ' : '') +
           '<button class="btn sm" onclick="openSupplierForm(\'' + esc(s.MaNCC) + '\')">Sửa</button> ' +
           '<button class="btn sm danger" onclick="removeSupplier(\'' + esc(s.MaNCC) + '\')">Xóa</button></td></tr>';
-      }), onlyDebt ? 'Không còn nợ nhà cung cấp nào 🎉' : 'Chưa có nhà cung cấp. Nhà cung cấp được tự thêm khi nhập hàng.');
+      });
+    $('importsTable').innerHTML = pagedTable('suppliers', ['Mã', 'Nhà cung cấp', 'SĐT', '#Tổng nhập', '#Đã trả', '#Còn nợ', ''], sp,
+      onlyDebt ? 'Không còn nợ nhà cung cấp nào 🎉' : 'Chưa có nhà cung cấp. Nhà cung cấp được tự thêm khi nhập hàng.');
     return;
   }
-  $('importsTable').innerHTML = table(['Mã phiếu', 'Ngày nhập', 'Sản phẩm', '#SL', '#Thành tiền', 'Nhà cung cấp', '#Còn nợ', 'Hạn dùng', ''],
-    S.imports.filter(function (e) { return !onlyDebt || num(e.ConNo) > 0; }).slice().reverse().map(function (e) {
+  var group = $('importGroup').value;
+  var list = S.imports.filter(function (e) { return !onlyDebt || num(e.ConNo) > 0; }).slice().reverse(); // mới nhất trước
+  // Nhóm theo nhà cung cấp: nhà cung cấp có phiếu gần nhất lên trước, trong nhóm phiếu mới nhất trước
+  var keyOf = group === 'supplier' ? function (e) { return e.MaNCC || ('ten:' + (e.NhaCungCap || '')); } : null;
+  var groups = {};
+  if (keyOf) {
+    list.forEach(function (e, i) {
+      var g = groups[keyOf(e)] || (groups[keyOf(e)] = { first: i, n: 0, total: 0, debt: 0, e: e });
+      g.n++; g.total += num(e.ThanhTien); g.debt += num(e.ConNo);
+    });
+    list.sort(function (a, b) { return groups[keyOf(a)].first - groups[keyOf(b)].first; }); // sort ổn định: giữ thứ tự trong nhóm
+    list.forEach(function (e, i) { var g = groups[keyOf(e)]; if (g.start === undefined) g.start = i; });
+  }
+  var headers = ['Mã phiếu', 'Ngày nhập', 'Sản phẩm', '#SL', '#Thành tiền', 'Nhà cung cấp', '#Còn nợ', 'Hạn dùng', ''];
+  var ip = paginate('imports', list, onlyDebt + '|' + group, renderImports);
+  var out = [], prev = null;
+  ip.rows.forEach(function (e, i) {
+    if (keyOf && keyOf(e) !== prev) {
+      prev = keyOf(e);
+      out.push(supplierGroupRow(groups[prev], headers.length, i === 0 && groups[prev].start < (PAGES.imports.page - 1) * pageSize()));
+    }
+    out.push(importRow(e));
+  });
+  ip.rows = out;
+  $('importsTable').innerHTML = pagedTable('imports', headers, ip, onlyDebt ? 'Không có phiếu nhập nào còn nợ 🎉' : 'Chưa có phiếu nhập kho.');
+}
+/** Tiêu đề nhóm nhà cung cấp: tên · SĐT · số phiếu · tổng nhập · còn nợ (+ nút Trả nợ). cont = nhóm bắt đầu từ trang trước. */
+function supplierGroupRow(g, cols, cont) {
+  var e = g.e, s = e.MaNCC ? S.suppliers.find(function (x) { return x.MaNCC === e.MaNCC; }) : null;
+  var name = (s && s.TenNCC) || e.NhaCungCap || 'Chưa ghi nhà cung cấp', phone = s && s.SDT;
+  return '<tr class="group-row"><td colspan="' + cols + '">🏭 ' + esc(name) + (phone ? ' · ' + esc(phone) : '') +
+    (cont ? ' <span class="muted">(tiếp)</span>' : '') +
+    '<span class="muted"> · ' + g.n + ' phiếu · ' + money(g.total) + (g.debt > 0 ? ' · còn nợ <b class="debt">' + money(g.debt) + '</b>' : '') + '</span>' +
+    (g.debt > 0 && e.MaNCC ? '<button class="btn sm primary" onclick="openSupplierPay(\'' + esc(e.MaNCC) + '\')">Trả nợ</button>' : '') +
+    '</td></tr>';
+}
+function importRow(e) {
       return '<tr><td>' + esc(e.MaPN) + '</td><td>' + fmtDate(e.NgayNhap, true) + '</td><td class="wrap">' + esc(e.MaSP + ' · ' + e.TenSP) +
         '</td><td class="num">' + num(e.SoLuong) + '</td><td class="num">' + money(e.ThanhTien) + '</td><td class="wrap">' + esc(e.NhaCungCap) + '</td>' +
         debtCell(num(e.ConNo)) + (e.HanSuDung ? expiryCell({ HanSuDung: e.HanSuDung, days: daysLeft(e.HanSuDung) }) : '<td></td>') +
         '<td class="num actions">' + (num(e.ConNo) > 0 && e.MaNCC
           ? '<button class="btn sm primary" onclick="openSupplierPay(\'' + esc(e.MaNCC) + '\',\'' + esc(e.MaPN) + '\')">Trả nợ</button> ' : '') +
         '<button class="btn sm" onclick="openExpiryForm(\'' + esc(e.MaPN) + '\')">Sửa HSD</button></td></tr>';
-    }), onlyDebt ? 'Không có phiếu nhập nào còn nợ 🎉' : 'Chưa có phiếu nhập kho.');
 }
 function openImportForm(maSP) {
   if (!S.products.length) return toast('Hãy thêm sản phẩm trước', true);
   var p0 = (maSP && product(maSP)) || S.products[0];
-  var supList = S.suppliers.map(function (s) { return '<option value="' + esc(s.TenNCC) + '">'; }).join('');
+  var supList = S.suppliers.map(function (s) { return s.TenNCC; });
   openModal(modalShell('Phiếu nhập kho',
     '<form id="f" class="form-grid" onsubmit="return false">' +
     '<div class="full"><label>Sản phẩm *</label><select name="MaSP" onchange="importProduct(this)">' +
@@ -1448,7 +1784,7 @@ function openImportForm(maSP) {
     '<div><label>Số lượng *</label><input name="SoLuong" type="number" min="1" value="1" oninput="calcImport()"></div>' +
     '<div><label>Giá nhập (₫)</label><input name="GiaNhap" type="number" min="0" value="' + num(p0.GiaNhap) + '" oninput="calcImport()"></div>' +
     '<div class="full"><label>Hạn sử dụng của lô này (để trống nếu không có hạn)</label><input name="HanSuDung" type="date"></div>' +
-    '<div class="full"><label>Nhà cung cấp (chọn hoặc nhập tên mới)</label><input name="NhaCungCap" list="sups" autocomplete="off"><datalist id="sups">' + supList + '</datalist></div>' +
+    '<div class="full"><label>Nhà cung cấp (chọn hoặc nhập tên mới)</label>' + combo('name="NhaCungCap"', '', supList, 'Chọn hoặc gõ tên nhà cung cấp mới') + '</div>' +
     '<div><label>Trả ngay (₫) · <a href="#" onclick="setImportPaid(true);return false">Trả đủ</a> · <a href="#" onclick="setImportPaid(false);return false">Ghi nợ</a></label>' +
     '<input name="DaTra" type="number" min="0" oninput="this.dataset.touched=1;calcImport()"></div>' +
     '<div><label>Hình thức</label><select name="HinhThuc">' + methodOptions() + '</select></div>' +
