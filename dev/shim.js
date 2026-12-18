@@ -28,6 +28,8 @@
   Range.prototype.setValue = function (v) { return this.setValues([[v]]); };
   Range.prototype.setFontWeight = function () { return this; };
   Range.prototype.setNumberFormat = function () { return this; };
+  Range.prototype.setFontSize = function () { return this; };
+  Range.prototype.setBackground = function () { return this; };
 
   function Sheet(name) { this.name = name; this.data = []; }
   Sheet.prototype.getName = function () { return this.name; };
@@ -43,6 +45,8 @@
   };
   Sheet.prototype.deleteRow = function (r) { this.data.splice(r - 1, 1); };
   Sheet.prototype.setFrozenRows = function () {};
+  Sheet.prototype.setName = function (n) { this.name = n; return this; };
+  Sheet.prototype.autoResizeColumns = function () { return this; };
 
   // Nhiều "file" Google Sheets trong bộ nhớ, tra theo ID
   var files = {};
@@ -59,6 +63,11 @@
   Spreadsheet.prototype.getUrl = function () { return 'https://docs.google.com/spreadsheets/d/' + this.id + '/edit'; };
   Spreadsheet.prototype.getSheetByName = function (n) { return this.sheets[n] || null; };
   Spreadsheet.prototype.insertSheet = function (n) { return (this.sheets[n] = new Sheet(n)); };
+  Spreadsheet.prototype.getSheets = function () {
+    var self = this;
+    if (!Object.keys(this.sheets).length) this.insertSheet('Trang tính1');
+    return Object.keys(this.sheets).map(function (k) { return self.sheets[k]; });
+  };
 
   // File Sheet chứa script (giống script gắn với một Google Sheet)
   var bound = new Spreadsheet('Dữ liệu mẫu (xem thử)');
@@ -73,6 +82,16 @@
       return f;
     },
     create: function (name) { return new Spreadsheet(name); },
+    flush: function () {},
+  };
+  window.Session = { getScriptTimeZone: function () { return 'Asia/Ho_Chi_Minh'; } };
+  // Chỉ hỗ trợ các mẫu ngày app dùng; lấy theo giờ máy (đủ cho xem thử)
+  window.Utilities = {
+    formatDate: function (d, tz, pattern) {
+      var p = function (n) { return String(n).padStart(2, '0'); };
+      return pattern.replace('yyyy', d.getFullYear()).replace('MM', p(d.getMonth() + 1)).replace('dd', p(d.getDate()))
+        .replace('HH', p(d.getHours())).replace('mm', p(d.getMinutes()));
+    },
   };
   var props = {};
   window.PropertiesService = {
@@ -136,19 +155,31 @@
       [0, 'TikTok Shop', [['SP0001', 3]], 0, 20000, 3],
       [1, 'Facebook', [['SP0003', 1], ['SP0006', 2]], 50000, 25000, 1],
       [2, 'Website', [['SP0002', 2]], 0, 0, 0],
+      [0, 'Facebook', [['SP0004', 1]], 0, 15000, 40],
+      [1, 'Zalo', [['SP0001', 1]], 0, 0, 2],
     ];
+    // Trả trước: 'all' = trả đủ, số = trả một phần, 0 = ghi nợ
+    var prepaid = ['all', 'all', 100000, 0, 0, 'all', 'all', 0];
     orders.forEach(function (o, i) {
       var c = cs[o[0]];
+      var items = o[2].map(function (x) { return { MaSP: x[0], SoLuong: x[1] }; });
+      var sub = items.reduce(function (s, it) { return s + it.SoLuong * findBy_(readTable_('SanPham'), 'MaSP', it.MaSP).GiaBan; }, 0);
       var res = createOrder({
-        TenKH: c[0], SDT: c[1], DiaChi: c[2], KenhBan: o[1], GiamGia: o[3], PhiShip: o[4],
-        items: o[2].map(function (x) { return { MaSP: x[0], SoLuong: x[1] }; }),
+        TenKH: c[0], SDT: c[1], DiaChi: c[2], KenhBan: o[1], GiamGia: o[3], PhiShip: o[4], items: items,
+        TraTruoc: prepaid[i] === 'all' ? sub - o[3] + o[4] : prepaid[i], HinhThuc: i % 2 ? 'Chuyển khoản' : 'COD',
       });
       // Lùi ngày đặt để biểu đồ có dữ liệu nhiều ngày
       var d = new Date(); d.setDate(d.getDate() - o[5]);
       bound.sheets.DonHang.data[i + 1][1] = d;
-      var status = ['Hoàn thành', 'Hoàn thành', 'Đang giao', 'Đang xử lý', 'Mới', 'Mới'][i];
-      updateOrder(res.MaDH, { TrangThai: status, ThanhToan: i < 2 ? 'Đã thanh toán (COD)' : 'Chưa thanh toán' });
+      var status = ['Hoàn thành', 'Hoàn thành', 'Đang giao', 'Đang xử lý', 'Mới', 'Mới', 'Hoàn thành', 'Đã hủy'][i];
+      updateOrder(res.order.MaDH, { TrangThai: status });
     });
+    saveSupplier({ TenNCC: 'Xưởng may Tân Bình', SDT: '0281234567', DiaChi: 'Tân Bình, TP.HCM' });
     importStock({ MaSP: 'SP0001', SoLuong: 20, GiaNhap: 62000, NhaCungCap: 'Xưởng may Tân Bình' });
+    importStock({ MaSP: 'SP0002', SoLuong: 10, GiaNhap: 138000, NhaCungCap: 'Xưởng may Tân Bình', DaTra: 500000, HinhThuc: 'Chuyển khoản' });
+    importStock({ MaSP: 'SP0006', SoLuong: 30, GiaNhap: 33000, NhaCungCap: 'Phụ kiện Chợ Lớn', DaTra: 0, GhiChu: 'Hẹn trả cuối tháng' });
+    // Mức tồn riêng cho áo sơ mi (mặc định 5)
+    var sm = findBy_(readTable_('SanPham'), 'MaSP', 'SP0002');
+    saveProduct(Object.assign({}, sm, { TonToiThieu: 25 }));
   };
 })();

@@ -4,26 +4,41 @@ Web app quản lý bán hàng chạy trên **Google Apps Script**. Mọi dữ li
 
 ## Tính năng
 
-- **Tổng quan**: doanh thu hôm nay/tháng này, lợi nhuận gộp, tiền chưa thu, biểu đồ doanh thu 14 ngày, sản phẩm bán chạy, đơn cần xử lý, hàng sắp hết.
-- **Đơn hàng**: tạo đơn nhiều sản phẩm, giảm giá, phí ship, kênh bán (Facebook, Shopee, TikTok…), tự kiểm tra và trừ tồn kho. Đổi trạng thái (Mới → Đang xử lý → Đang giao → Hoàn thành / Đã hủy), cập nhật thanh toán, in phiếu giao hàng. Hủy đơn thì hàng được cộng lại vào kho.
-- **Sản phẩm**: thêm, sửa, xóa, tìm kiếm (gõ không dấu cũng được); hàng sắp hết được tô đỏ.
-- **Khách hàng**: tự thêm khách khi tạo đơn (nhận diện theo SĐT), thống kê số đơn và tổng mua của từng khách.
-- **Nhập kho**: phiếu nhập cộng vào tồn kho và cập nhật giá nhập.
+- **Tổng quan**: doanh thu hôm nay/tháng này, lợi nhuận gộp, tổng khách còn nợ, tổng nợ nhà cung cấp, biểu đồ doanh thu 14 ngày, sản phẩm bán chạy, đơn cần xử lý, banner **cảnh báo cần nhập hàng**.
+- **Đơn hàng**: tạo đơn nhiều sản phẩm, giảm giá, phí ship, kênh bán (Facebook, Shopee, TikTok…). Đổi trạng thái (Mới → Đang xử lý → Đang giao → Hoàn thành / Đã hủy), in phiếu giao hàng (ghi rõ số tiền cần thu). Hủy đơn thì hàng được cộng lại vào kho, khách đã trả tiền thì app nhắc số tiền cần hoàn.
+- **Kiểm tra tồn kho khi tạo đơn**: mỗi dòng sản phẩm hiện số tồn; đặt quá tồn kho thì báo đỏ và không cho tạo đơn (cùng một sản phẩm trên nhiều dòng được cộng dồn). Server kiểm tra lại lần nữa khi lưu, nên 2 người bán cùng lúc cũng không bị âm kho. Đơn làm tồn kho chạm mức tối thiểu thì app cảnh báo nhập hàng ngay sau khi tạo.
+- **Công nợ khách hàng**: khi tạo đơn nhập số **khách trả trước** (bấm *Trả đủ*, hoặc để 0 nếu ghi nợ hết). Thu thêm trong chi tiết đơn, hoặc bấm **Thu nợ** ở danh sách khách: thu một lần cho nhiều đơn, tiền được trừ vào đơn cũ nhất trước. Mỗi lần thu tạo một phiếu thu (sheet `PhieuThu`). Lọc đơn/khách còn nợ; không xóa được khách còn nợ.
+- **Công nợ nhà cung cấp**: phiếu nhập ghi **trả ngay** bao nhiêu, phần còn lại ghi nợ nhà cung cấp. Tab *Nhập kho → Nhà cung cấp* hiện tổng nhập, đã trả, còn nợ; bấm **Trả nợ** để trả cho một phiếu hoặc trừ dần các phiếu cũ nhất. Mỗi lần trả tạo phiếu chi (sheet `PhieuChi`). Nhà cung cấp mới được tự thêm khi nhập hàng.
+- **Cảnh báo nhập hàng**: đặt **mức tồn tối thiểu mặc định** trong tab *Dữ liệu* (mặc định 5), hoặc mức riêng cho từng sản phẩm (ô *Tồn tối thiểu*). Tồn kho ≤ mức này thì sản phẩm hiện ở danh sách *Cần nhập hàng* trên Tổng quan và bộ lọc *Cần nhập hàng* ở tab Sản phẩm, bấm **Nhập** để mở sẵn phiếu nhập.
+- **Sản phẩm**: thêm, sửa, xóa, tìm kiếm (gõ không dấu cũng được).
+- **Khách hàng**: tự thêm khách khi tạo đơn (nhận diện theo SĐT), thống kê số đơn, tổng mua và số còn nợ của từng khách.
+- **Nhập kho**: phiếu nhập cộng vào tồn kho, cập nhật giá nhập và ghi công nợ nhà cung cấp.
+- **Báo cáo doanh thu theo tháng**: chọn tháng để xem tổng tiền thu, doanh thu sau giảm giá, giá vốn, lợi nhuận gộp, tiền chưa thu; chia theo kênh bán, sản phẩm, ngày; bảng 12 tháng trong năm. Bấm **Xuất Excel / PDF** để tạo file báo cáo trên Google Drive và tải về, hoặc **In** trực tiếp.
+  *Không tính đơn đã hủy. Giá vốn lấy theo giá nhập hiện tại của sản phẩm, nên nếu giá nhập thay đổi thì lợi nhuận các tháng cũ cũng được tính lại theo giá mới.*
 - **File dữ liệu**: dán link một Google Sheet bất kỳ (kể cả file trống) để dùng làm nơi lưu dữ liệu; app tự tạo các sheet cần thiết. Có nút mở file trên Google Sheets và tải về Excel.
 
 ## Cấu trúc dữ liệu (các sheet)
 
 | Sheet | Cột |
 |---|---|
-| `SanPham` | MaSP, TenSP, DanhMuc, DonVi, GiaNhap, GiaBan, TonKho, GhiChu, NgayTao |
+| `SanPham` | MaSP, TenSP, DanhMuc, DonVi, GiaNhap, GiaBan, TonKho, GhiChu, NgayTao, TonToiThieu |
 | `KhachHang` | MaKH, TenKH, SDT, DiaChi, Email, GhiChu, NgayTao |
-| `DonHang` | MaDH, NgayDat, MaKH, TenKH, SDT, DiaChi, KenhBan, TamTinh, GiamGia, PhiShip, TongTien, ThanhToan, TrangThai, GhiChu |
+| `DonHang` | MaDH, NgayDat, MaKH, TenKH, SDT, DiaChi, KenhBan, TamTinh, GiamGia, PhiShip, TongTien, ThanhToan, TrangThai, GhiChu, DaThu |
 | `ChiTietDH` | MaDH, MaSP, TenSP, SoLuong, DonGia, ThanhTien |
-| `NhapKho` | MaPN, NgayNhap, MaSP, TenSP, SoLuong, GiaNhap, ThanhTien, NhaCungCap, GhiChu |
+| `NhapKho` | MaPN, NgayNhap, MaSP, TenSP, SoLuong, GiaNhap, ThanhTien, NhaCungCap, GhiChu, MaNCC, DaTra |
+| `NhaCungCap` | MaNCC, TenNCC, SDT, DiaChi, GhiChu, NgayTao |
+| `PhieuThu` | MaPT, NgayThu, MaKH, TenKH, MaDH, SoTien, HinhThuc, GhiChu |
+| `PhieuChi` | MaPC, NgayChi, MaNCC, TenNCC, MaPN, SoTien, HinhThuc, GhiChu |
+| `CaiDat` | Khoa, GiaTri, MoTa (hiện có `lowStockDefault` = mức tồn tối thiểu mặc định) |
 
-Khi bạn chọn một Google Sheet, app **tự tạo** sheet nào còn thiếu (kèm dòng tiêu đề, cột SĐT để dạng văn bản). Không đổi tên sheet hay thứ tự cột. Có thể thêm cột mới ở **cuối** sheet.
+- `ThanhToan` (Chưa thanh toán / Thanh toán một phần / Đã thanh toán) do app tự tính từ `DaThu` so với `TongTien`. Còn nợ = `TongTien − DaThu` (đơn đã hủy không tính nợ). Phiếu nhập: còn nợ = `ThanhTien − DaTra`.
+- `TonToiThieu` để trống = dùng mức mặc định trong `CaiDat`.
 
-**Google Sheet được chấp nhận khi**: mỗi sheet trong 5 sheet trên hoặc chưa có, hoặc trống, hoặc có dòng 1 đúng thứ tự cột như bảng trên. Các sheet khác trong file được giữ nguyên. File sai cấu trúc sẽ bị từ chối (app báo rõ sheet/cột nào sai) và app giữ nguyên file đang dùng. File [`data/DB_QLBHONLINE.xlsx`](data/DB_QLBHONLINE.xlsx) là mẫu cấu trúc để tham khảo.
+Khi bạn chọn một Google Sheet, app **tự tạo** sheet nào còn thiếu (kèm dòng tiêu đề, cột SĐT để dạng văn bản). Không đổi tên sheet hay thứ tự cột, và **không thêm cột riêng vào các sheet của app** (app sẽ dùng cuối sheet để thêm cột mới khi nâng cấp).
+
+**Nâng cấp từ bản cũ**: file đang dùng được tự thêm các cột mới (`TonToiThieu`, `DaThu`, `MaNCC`, `DaTra`) và các sheet mới khi mở app; dữ liệu cũ giữ nguyên. Đơn cũ có `ThanhToan` khác *Chưa thanh toán* được coi là đã thu đủ; phiếu nhập cũ được coi là đã trả đủ.
+
+**Google Sheet được chấp nhận khi**: mỗi sheet trong các sheet trên hoặc chưa có, hoặc trống, hoặc có dòng 1 đúng thứ tự cột như bảng trên (được phép thiếu các cột cuối, app sẽ tự thêm). Các sheet khác trong file được giữ nguyên. File sai cấu trúc sẽ bị từ chối (app báo rõ sheet/cột nào sai) và app giữ nguyên file đang dùng. File [`data/DB_QLBHONLINE.xlsx`](data/DB_QLBHONLINE.xlsx) là mẫu cấu trúc để tham khảo.
 
 ## Cài đặt (khoảng 5 phút, không cần lập trình)
 
@@ -37,7 +52,7 @@ Khi bạn chọn một Google Sheet, app **tự tạo** sheet nào còn thiếu 
    - *Người có quyền truy cập*: **Chỉ mình tôi** (hoặc *Bất kỳ ai có tài khoản Google* nếu muốn nhân viên dùng chung)
    - Bấm **Triển khai** và mở **URL ứng dụng web** (lưu lại hoặc ghim lên màn hình điện thoại).
 5. Tạo một Google Sheet để chứa dữ liệu (ví dụ mở <https://sheets.new>), rồi copy link của nó.
-6. Lần đầu mở app, mục **File dữ liệu** hiện ra: dán link vào và bấm **Dùng file này**. App tự tạo 5 sheet cần thiết trong file đó.
+6. Lần đầu mở app, mục **File dữ liệu** hiện ra: dán link vào và bấm **Dùng file này**. App tự tạo các sheet cần thiết trong file đó.
 
    File đang dùng hiện ở góc trên bên phải; bấm vào để mở trên Google Sheets. Có thể đổi sang Google Sheet khác bất kỳ lúc nào trong mục **File dữ liệu**. Muốn lấy dữ liệu ra Excel, bấm **⬇ Tải về Excel**.
 
@@ -82,5 +97,5 @@ Lệnh này tạo `dev/preview.html`: giao diện thật chạy cùng `Code.gs` 
 ## Lưu ý
 
 - Hàng nghìn đơn vẫn chạy tốt. Khi dữ liệu rất lớn (hàng chục nghìn dòng), app sẽ chậm dần do mỗi lần tải đọc toàn bộ sheet; khi đó nên lưu trữ đơn cũ sang file khác.
-- Có thể sửa dữ liệu trực tiếp trên Sheet, nhưng nên sửa tồn kho qua app (nhập kho / hủy đơn) để số liệu khớp.
+- Có thể sửa dữ liệu trực tiếp trên Sheet, nhưng nên sửa tồn kho và công nợ qua app (nhập kho, hủy đơn, thu nợ, trả nợ) để số liệu khớp và có phiếu thu/chi đối chiếu.
 - Ghi dữ liệu dùng khóa (`LockService`) nên nhiều người tạo đơn cùng lúc không bị trùng mã.
