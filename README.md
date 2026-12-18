@@ -14,6 +14,7 @@ Web app quản lý bán hàng chạy trên **Google Apps Script**. Mọi dữ li
 - **Cảnh báo hết hạn sử dụng**: mỗi phiếu nhập ghi **hạn sử dụng của lô** (sửa lại được bằng nút *Sửa HSD*); hàng tồn có sẵn không qua phiếu nhập thì ghi hạn ở sản phẩm (*Hạn sử dụng hàng tồn đầu kỳ*). Đặt **số ngày cảnh báo** trong tab *Dữ liệu* (mặc định 30). Lô còn hàng có hạn ≤ số ngày này hiện trong banner và danh sách *Sắp hết hạn sử dụng* trên Tổng quan (lô quá hạn tô đỏ), bộ lọc *Sắp hết hạn* và cột *Hạn dùng gần nhất* ở tab Sản phẩm, và được nhắc ngay trên dòng sản phẩm khi tạo đơn.
   *Cách tính lô còn trong kho: giả định bán theo kiểu nhập trước xuất trước, nên tồn kho hiện tại thuộc về các phiếu nhập mới nhất; phần còn dư là tồn đầu kỳ. Lô không ghi hạn được bỏ qua.*
 - **Sản phẩm**: thêm, sửa, xóa, tìm kiếm (gõ không dấu cũng được).
+- **Mã tự sinh**: mọi mã (sản phẩm `SP0001`, khách hàng `KH0001`, nhà cung cấp `NCC001`, đơn hàng `DH00001`, phiếu nhập `PN00001`, phiếu thu `PT00001`, phiếu chi `PC00001`) do app tự sinh khi lưu, người dùng không nhập hay sửa được.
 - **Khách hàng**: tự thêm khách khi tạo đơn (nhận diện theo SĐT), thống kê số đơn, tổng mua và số còn nợ của từng khách.
 - **Nhập kho**: phiếu nhập cộng vào tồn kho, cập nhật giá nhập và ghi công nợ nhà cung cấp.
 - **Báo cáo doanh thu theo tháng**: chọn tháng để xem tổng tiền thu, doanh thu sau giảm giá, giá vốn, lợi nhuận gộp, tiền chưa thu; chia theo kênh bán, sản phẩm, ngày; bảng 12 tháng trong năm. Bấm **Xuất Excel / PDF** để tạo file báo cáo trên Google Drive và tải về, hoặc **In** trực tiếp.

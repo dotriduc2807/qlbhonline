@@ -874,7 +874,8 @@ function openProductForm(ma) {
   var categories = Array.from(new Set(S.products.map(function (x) { return x.DanhMuc; }).filter(Boolean)));
   openModal(modalShell(ma ? 'Sửa sản phẩm ' + esc(ma) : 'Thêm sản phẩm',
     '<form id="f" class="form-grid" onsubmit="return false">' +
-    '<div><label>Mã SP (để trống để tự sinh)</label><input name="MaSP" value="' + esc(p.MaSP) + '"' + (ma ? ' readonly' : '') + '></div>' +
+    (ma ? '<input type="hidden" name="MaSP" value="' + esc(p.MaSP) + '">' : '') +
+    '<div><label>Mã SP</label><input value="' + (ma ? esc(p.MaSP) : 'Tự sinh khi lưu') + '" disabled></div>' +
     '<div><label>Đơn vị tính</label><input name="DonVi" value="' + esc(p.DonVi || 'Cái') + '"></div>' +
     '<div class="full"><label>Tên sản phẩm *</label><input name="TenSP" required value="' + esc(p.TenSP) + '"></div>' +
     '<div class="full"><label>Danh mục</label><input name="DanhMuc" list="cats" value="' + esc(p.DanhMuc) + '"><datalist id="cats">' + options(categories) + '</datalist></div>' +
@@ -892,7 +893,6 @@ function openProductForm(ma) {
 function submitProduct(btn, isEdit) {
   var data = formData($('f'));
   if (!data.TenSP.trim()) return toast('Vui lòng nhập tên sản phẩm', true);
-  if (!isEdit && data.MaSP && product(data.MaSP)) return toast('Mã sản phẩm đã tồn tại', true);
   busy(btn, true);
   api('saveProduct', data).then(function (p) {
     upsert(S.products, 'MaSP', p); closeModal(); renderAll(); toast('Đã lưu sản phẩm ' + p.MaSP);

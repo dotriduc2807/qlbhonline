@@ -643,9 +643,9 @@ function saveProduct(p) {
       writeRow_('SanPham', existing._row, merged);
       return clean_(merged);
     }
-    const code = str_(p.MaSP) || nextId_(rows, 'MaSP', 'SP', 4);
-    if (findBy_(rows, 'MaSP', code)) throw new Error('Mã sản phẩm ' + code + ' đã tồn tại.');
-    const created = Object.assign({ MaSP: code, NgayTao: new Date() }, data);
+    // Mã chỉ dùng để sửa sản phẩm có sẵn; sản phẩm mới luôn được app tự sinh mã
+    if (str_(p.MaSP)) throw new Error('Không tìm thấy sản phẩm ' + str_(p.MaSP) + ' (có thể đã bị xóa).');
+    const created = Object.assign({ MaSP: nextId_(rows, 'MaSP', 'SP', 4), NgayTao: new Date() }, data);
     appendRows_('SanPham', [created]);
     return clean_(created);
   });
