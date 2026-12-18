@@ -894,10 +894,13 @@ function renderProducts() {
   }), filter === 'low' ? 'Không có sản phẩm nào cần nhập hàng 🎉' : filter === 'exp' ? 'Không có sản phẩm nào sắp hết hạn 🎉' :
     'Chưa có sản phẩm. Bấm “+ Thêm sản phẩm”.');
 }
+var CATEGORIES = ['Quần áo', 'Giày dép', 'Túi xách', 'Phụ kiện', 'Mỹ phẩm', 'Chăm sóc cá nhân', 'Thực phẩm', 'Đồ uống',
+  'Mẹ và bé', 'Đồ gia dụng', 'Điện tử', 'Văn phòng phẩm', 'Khác'];
 var UNITS = ['Cái', 'Chiếc', 'Bộ', 'Đôi', 'Hộp', 'Gói', 'Túi', 'Chai', 'Lọ', 'Tuýp', 'Cuộn', 'Thùng', 'Kg', 'Gram', 'Lít', 'Mét'];
 function openProductForm(ma) {
   var p = ma ? product(ma) : {};
-  var categories = Array.from(new Set(S.products.map(function (x) { return x.DanhMuc; }).filter(Boolean)));
+  // Danh mục: chọn từ danh sách (danh mục hay dùng + danh mục đã có) hoặc gõ danh mục mới
+  var categories = Array.from(new Set(S.products.map(function (x) { return x.DanhMuc; }).filter(Boolean).concat(CATEGORIES)));
   // Đơn vị tính: chọn từ danh sách (đơn vị hay dùng + đơn vị đã có) hoặc gõ đơn vị mới
   var units = Array.from(new Set(UNITS.concat(S.products.map(function (x) { return x.DonVi; }).filter(Boolean))));
   openModal(modalShell(ma ? 'Sửa sản phẩm ' + esc(ma) : 'Thêm sản phẩm',
@@ -907,7 +910,7 @@ function openProductForm(ma) {
     '<div><label>Đơn vị tính</label><input name="DonVi" list="units" autocomplete="off" value="' + esc(p.DonVi || 'Cái') +
       '" onfocus="this.select()"><datalist id="units">' + options(units) + '</datalist></div>' +
     '<div class="full"><label>Tên sản phẩm *</label><input name="TenSP" required value="' + esc(p.TenSP) + '"></div>' +
-    '<div class="full"><label>Danh mục</label><input name="DanhMuc" list="cats" value="' + esc(p.DanhMuc) + '"><datalist id="cats">' + options(categories) + '</datalist></div>' +
+    '<div class="full"><label>Danh mục</label><input name="DanhMuc" list="cats" autocomplete="off" placeholder="Chọn hoặc gõ danh mục mới" value="' + esc(p.DanhMuc) + '"><datalist id="cats">' + options(categories) + '</datalist></div>' +
     '<div><label>Giá nhập</label><input name="GiaNhap" type="number" min="0" value="' + esc(p.GiaNhap || 0) + '"></div>' +
     '<div><label>Giá bán</label><input name="GiaBan" type="number" min="0" value="' + esc(p.GiaBan || 0) + '"></div>' +
     '<div><label>Tồn kho</label><input name="TonKho" type="number" min="0" value="' + esc(p.TonKho || 0) + '">' +
