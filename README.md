@@ -55,8 +55,8 @@ Khi mở Google Sheet dữ liệu, app **tự tạo** sheet nào còn thiếu (k
    - *Thực thi với tư cách*: **Tôi**
    - *Người có quyền truy cập*: **Chỉ mình tôi** (hoặc *Bất kỳ ai có tài khoản Google* nếu muốn nhân viên dùng chung)
    - Bấm **Triển khai** và mở **URL ứng dụng web** (lưu lại hoặc ghim lên màn hình điện thoại).
-5. Quản trị thêm một dòng cho người dùng trong **file danh sách** (xem mục bên dưới): email Gmail, enddate và link Google Sheet chứa dữ liệu của họ (file trống cũng được, ví dụ tạo ở <https://sheets.new>).
-6. Lần đầu mở app, màn hình **Nhập email đăng ký** hiện ra: nhập tên Gmail (phần trước `@gmail.com`) rồi bấm **Lưu & kiểm tra**. App tự mở Google Sheet được cấp cho email đó và tạo các sheet cần thiết.
+5. Quản trị thêm một dòng cho người dùng trong **file danh sách** (xem mục bên dưới): email Gmail và enddate. Cột link Google Sheet có thể **để trống**: app sẽ tự tạo file dữ liệu.
+6. Lần đầu mở app, màn hình **Nhập email đăng ký** hiện ra: nhập tên Gmail (phần trước `@gmail.com`) rồi bấm **Lưu & kiểm tra**. App mở Google Sheet được cấp cho email đó (hoặc tự tạo nếu chưa có link) và tạo các sheet cần thiết.
 
    File đang dùng hiện ở góc trên bên phải; bấm vào để mở trên Google Sheets. Muốn lấy dữ liệu ra Excel, vào tab **Dữ liệu** bấm **⬇ Tải về Excel**. Người dùng **không tự chọn file dữ liệu**: muốn đổi file thì quản trị sửa link trong file danh sách.
 
@@ -66,14 +66,15 @@ Khi mở Google Sheet dữ liệu, app **tự tạo** sheet nào còn thiếu (k
 - Mỗi lần mở app, app tìm email đó trong **file danh sách** (hằng số `LICENSE_FILE_ID` đầu file `Code.gs`) và lấy:
   - **enddate**: **ngày hiện tại lớn hơn enddate** → app bị khóa, chỉ hiện màn hình *App đã hết hạn sử dụng*, mọi thao tác đọc/ghi dữ liệu đều bị server từ chối (không chỉ ẩn giao diện). Đúng ngày enddate vẫn dùng được đến hết ngày (theo múi giờ của dự án, mặc định `Asia/Ho_Chi_Minh`). Còn ≤ 7 ngày: hiện thanh nhắc gia hạn ở đầu trang.
   - **link Google Sheet**: file lưu dữ liệu bán hàng của email đó. Lần đầu dùng (hoặc khi link đổi), app kiểm tra cấu trúc rồi tự tạo các sheet còn thiếu.
-  - Email không có trong danh sách, enddate trống/sai, link trống/sai, file sai cấu trúc hoặc không mở được → app bị khóa và báo rõ lý do.
+  - **Link để trống (hoặc danh sách chưa có cột link)**: app **tự tạo** Google Sheet `Dữ liệu bán hàng - <email>` trên Drive của tài khoản triển khai, có sẵn đủ các sheet và dòng tiêu đề, rồi ghi link file đó vào dòng của email trong danh sách (danh sách chưa có cột link thì app thêm cột `Link Google Sheet`). Tài khoản triển khai cần quyền **sửa** file danh sách để ghi được link; không có quyền thì app vẫn dùng file đã tạo, chỉ là danh sách không có link.
+  - Email không có trong danh sách, enddate trống/sai, link sai, file sai cấu trúc hoặc không mở được → app bị khóa và báo rõ lý do.
 - **Cấu trúc file danh sách**: một dòng tiêu đề (trong 5 dòng đầu) có 3 cột, tên cột không phân biệt hoa thường, có dấu hay không:
   - email: `Email` / `Mail` / `Gmail`
   - ngày hết hạn: `EndDate` / `End date` / `Ngày hết hạn` / `Hết hạn`…
   - link dữ liệu: `Link` / `Link Google Sheet` / `Google Sheet` / `Sheet` / `URL` / `File dữ liệu`…
 
   Email so khớp không phân biệt hoa thường; một email có nhiều dòng thì lấy dòng có enddate xa nhất. enddate là ô kiểu ngày, hoặc chữ dạng `dd/mm/yyyy`, `dd-mm-yyyy`, `yyyy-mm-dd`. Link là đường dẫn Google Sheet đầy đủ (hoặc chỉ ID file).
-- **Quyền**: tài khoản Google triển khai app phải **xem được file danh sách** và **sửa được từng Google Sheet dữ liệu** trong danh sách.
+- **Quyền**: tài khoản Google triển khai app phải **xem được file danh sách** (nên cho quyền **sửa** để app ghi được link file tự tạo) và **sửa được từng Google Sheet dữ liệu** trong danh sách.
 - Gia hạn / đổi file: sửa dòng trong file danh sách, người dùng bấm **↻ Kiểm tra lại** (hoặc mở lại app). Trong lúc đang dùng, kết quả được nhớ tối đa 10 phút. Nếu tạm thời không đọc được file danh sách, app dùng thông tin đọc được lần gần nhất của cùng email.
 
 > ⚠️ Giới hạn của cách này: email do người dùng tự nhập, nên ai biết một email còn hạn trong danh sách đều có thể nhập email đó (và dùng file dữ liệu của email đó). Người có quyền sửa code Apps Script cũng có thể bỏ đoạn kiểm tra. Người được quyền xem file danh sách sẽ thấy email, hạn và link của mọi khách trong file.

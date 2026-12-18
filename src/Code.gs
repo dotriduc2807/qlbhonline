@@ -63,8 +63,9 @@ function setup() {
  * App tìm email đó trong file danh sách (LICENSE_FILE_ID) và lấy:
  *   - enddate: hôm nay (theo múi giờ của script) > enddate -> khóa app, mọi API dữ liệu đều bị từ chối
  *   - link Google Sheet: file dữ liệu của email đó (người dùng không tự chọn file)
- * Email không có trong danh sách, enddate trống/sai, hoặc thiếu link -> cũng khóa.
- * Tài khoản triển khai app phải có quyền XEM file danh sách và quyền SỬA file dữ liệu.
+ * Email không có trong danh sách, enddate trống/sai, hoặc link sai -> cũng khóa.
+ * Link trống (hoặc danh sách chưa có cột link) -> app tự tạo Google Sheet dữ liệu với đủ các sheet và ghi link vào danh sách.
+ * Tài khoản triển khai app phải có quyền XEM file danh sách (SỬA để ghi link) và quyền SỬA file dữ liệu.
  */
 const LICENSE_FILE_ID = '1_6kSZpdJ5EeQezrnjYTbUa-8m_7AiIT9Iu7DOS_XeEQ';
 const LICENSE_TAG = '[LICENSE] ';        // tiền tố lỗi để giao diện biết phải hiện màn hình khóa
@@ -120,7 +121,7 @@ function sheetIdOf_(urlOrId) {
  */
 function lookupLicense_(email) {
   const file = SpreadsheetApp.openById(LICENSE_FILE_ID);
-  let best = null, anyLink = '', hasLinkCol = false, structureOk = false;
+  let best = null, anyLink = '', structureOk = false;
   file.getSheets().forEach(function (sh) {
     if (structureOk) return;
     const values = sh.getDataRange().getValues();
@@ -130,7 +131,7 @@ function lookupLicense_(email) {
       const ce = findCol_(keys, LICENSE_EMAIL_HEADERS), cd = findCol_(keys, LICENSE_END_HEADERS);
       if (ce < 0 || cd < 0) continue;
       const cl = findCol_(keys, LICENSE_LINK_HEADERS);
-      structureOk = true; hasLinkCol = cl >= 0;
+      structureOk = true;
       for (let r = h + 1; r < values.length; r++) {
         if (normEmail_(values[r][ce]) !== email) continue;
         const link = cl >= 0 ? str_(values[r][cl]) : '';
@@ -139,14 +140,15 @@ function lookupLicense_(email) {
         try { d = parseDay_(values[r][cd], 'enddate'); } catch (e) { d = ''; }
         if (!d) continue;
         const key = fmt_(d, 'yyyy-MM-dd');
-        if (!best || key > best.end) best = { end: key, link: link };
+        // Vị trí ô link của dòng (để ghi link file tự tạo vào danh sách); cột link chưa có thì ghi vào cột trống kế bên
+        const at = { sheet: sh.getName(), row: r + 1, col: cl >= 0 ? cl + 1 : values[h].length + 1, header: cl < 0 ? h + 1 : 0 };
+        if (!best || key > best.end) best = { end: key, link: link, at: at };
       }
       break;
     }
   });
   if (!structureOk) throw new Error('File danh sách không có cột email và enddate.');
-  if (!hasLinkCol) throw new Error('File danh sách không có cột link Google Sheet.');
-  return { end: best ? best.end : '', link: (best && best.link) || anyLink };
+  return { end: best ? best.end : '', link: (best && best.link) || anyLink, at: best ? best.at : null };
 }
 
 /**
@@ -188,11 +190,14 @@ function licenseStatus_(force) {
   st.daysLeft = Math.round((Date.UTC.apply(null, ymdParts_(info.end)) - Date.UTC.apply(null, ymdParts_(today))) / 86400000);
   if (today > info.end) return done('expired', 'App đã hết hạn sử dụng từ ngày ' + viDate_(info.end) + '. Vui lòng liên hệ để gia hạn.');
 
-  st.dataFileId = sheetIdOf_(info.link);
-  if (!st.dataFileId) {
-    return done('nodata', info.link
-      ? 'Link Google Sheet dữ liệu của email ' + email + ' trong danh sách không hợp lệ.'
-      : 'Email ' + email + ' chưa được cấp link Google Sheet dữ liệu trong danh sách. Vui lòng liên hệ quản trị.');
+  if (info.link) {
+    st.dataFileId = sheetIdOf_(info.link);
+    if (!st.dataFileId) return done('nodata', 'Link Google Sheet dữ liệu của email ' + email + ' trong danh sách không hợp lệ.');
+  } else {
+    // Chưa được cấp link: dùng file app đã tự tạo cho email này (trống = sẽ tạo ở lần mở dữ liệu đầu tiên)
+    st.dataFileId = props.getProperty('DATA_AUTO:' + email) || '';
+    st.autoData = true;
+    st.linkAt = info.at || null;
   }
   st.ok = true;
   st.warn = st.daysLeft <= LICENSE_WARN_DAYS;
@@ -223,8 +228,55 @@ function setLicenseEmail(email) {
 /** Thông tin gửi về trình duyệt (không cần ID file dữ liệu). */
 function publicLicense_(st) {
   const o = Object.assign({}, st);
-  delete o.dataFileId;
+  delete o.dataFileId; delete o.linkAt;
   return o;
+}
+
+/**
+ * Email còn hạn nhưng chưa được cấp link: tự tạo Google Sheet dữ liệu (trên Drive của tài khoản triển khai app)
+ * với đủ các sheet cần thiết, nhớ lại cho email này, và ghi link vào dòng của email trong file danh sách
+ * (nếu tài khoản triển khai có quyền sửa file danh sách; không có quyền thì vẫn dùng bình thường).
+ */
+function createDataFile_(lic) {
+  const props = PropertiesService.getScriptProperties();
+  const key = 'DATA_AUTO:' + lic.email;
+  const lock = LockService.getScriptLock();
+  const locked = lock.tryLock(20000); // tránh hai lần gọi cùng lúc tạo 2 file
+  let ss;
+  try {
+    const existing = props.getProperty(key); // lần gọi khác vừa tạo xong
+    if (existing) {
+      ss = SpreadsheetApp.openById(existing);
+    } else {
+      ss = SpreadsheetApp.create('Dữ liệu bán hàng - ' + lic.email);
+      ensureSheets_(ss);
+      const blank = ss.getSheetByName('Sheet1') || ss.getSheetByName('Trang tính1');
+      if (blank && ss.getSheets().length > 1 && blank.getLastRow() === 0) ss.deleteSheet(blank);
+      props.setProperty(key, ss.getId());
+    }
+    props.setProperty('DATA_CHECKED', ss.getId());
+  } finally {
+    if (locked) lock.releaseLock();
+  }
+  writeLinkBack_(lic, ss.getUrl());
+  return ss;
+}
+
+/** Ghi link file dữ liệu tự tạo vào file danh sách. Lỗi (không có quyền sửa...) thì bỏ qua. */
+function writeLinkBack_(lic, url) {
+  const at = lic.linkAt;
+  if (!at) return;
+  try {
+    const sh = SpreadsheetApp.openById(LICENSE_FILE_ID).getSheetByName(at.sheet);
+    if (!sh) return;
+    if (at.header) sh.getRange(at.header, at.col).setValue('Link Google Sheet'); // danh sách chưa có cột link
+    const cell = sh.getRange(at.row, at.col);
+    if (str_(cell.getValue())) return; // quản trị đã điền link khác: giữ nguyên
+    cell.setValue(url);
+    CacheService.getScriptCache().remove('lic2:' + lic.email);
+  } catch (e) {
+    console.log('Không ghi được link vào file danh sách: ' + e.message);
+  }
 }
 
 /* ======================= Helpers ======================= */
@@ -237,6 +289,7 @@ function ss_() {
 function trySS_() {
   const lic = requireLicense_(); // mọi API đọc/ghi dữ liệu đều đi qua đây -> hết hạn là bị chặn hết
   if (ssMemo_) return ssMemo_;
+  if (!lic.dataFileId) return (ssMemo_ = createDataFile_(lic));
   let ss;
   try {
     ss = SpreadsheetApp.openById(lic.dataFileId);

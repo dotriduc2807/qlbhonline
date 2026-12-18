@@ -25,6 +25,7 @@
     }
     return this;
   };
+  Range.prototype.getValue = function () { return this.getValues()[0][0]; };
   Range.prototype.setValue = function (v) { return this.setValues([[v]]); };
   Range.prototype.setFontWeight = function () { return this; };
   Range.prototype.setNumberFormat = function () { return this; };
@@ -63,6 +64,7 @@
   Spreadsheet.prototype.getUrl = function () { return 'https://docs.google.com/spreadsheets/d/' + this.id + '/edit'; };
   Spreadsheet.prototype.getSheetByName = function (n) { return this.sheets[n] || null; };
   Spreadsheet.prototype.insertSheet = function (n) { return (this.sheets[n] = new Sheet(n)); };
+  Spreadsheet.prototype.deleteSheet = function (sh) { delete this.sheets[sh.getName()]; };
   Spreadsheet.prototype.getSheets = function () {
     var self = this;
     if (!Object.keys(this.sheets).length) this.insertSheet('Trang tính1');
@@ -81,7 +83,7 @@
       if (!f || f.trashed) throw new Error('Không tìm thấy file ' + id);
       return f;
     },
-    create: function (name) { return new Spreadsheet(name); },
+    create: function (name) { var f = new Spreadsheet(name); f.insertSheet('Trang tính1'); window.__created = f; return f; },
     flush: function () {},
   };
   window.Session = { getScriptTimeZone: function () { return 'Asia/Ho_Chi_Minh'; } };
@@ -115,7 +117,7 @@
     },
   };
   window.__clearCache = function () { cacheStore = {}; };
-  window.LockService = { getScriptLock: function () { return { waitLock: function () {}, releaseLock: function () {} }; } };
+  window.LockService = { getScriptLock: function () { return { waitLock: function () {}, tryLock: function () { return true; }, releaseLock: function () {} }; } };
 
   // google.script.run: gọi hàm global, trả kết quả bất đồng bộ, mô phỏng tuần tự hóa JSON
   function runner(ok, fail) {
@@ -159,7 +161,7 @@
       ['sapheth@gmail.com', dd(3), bound.getUrl(), 'Còn 3 ngày'],
       ['chuoi@gmail.com', '31/12/2020', bound.getUrl(), 'Ngày dạng chữ, đã hết hạn'],
       ['cuahang2@gmail.com', dd(90), other.getUrl(), 'File dữ liệu khác'],
-      ['chualink@gmail.com', dd(30), '', 'Chưa cấp link'],
+      ['chualink@gmail.com', dd(30), '', 'Chưa cấp link: app tự tạo file dữ liệu'],
       ['linksai@gmail.com', dd(30), 'https://docs.google.com/spreadsheets/d/khongtontaiXXXXXXXXXXXXXXXX/edit', 'Link tới file không mở được'],
     ]);
     PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', 'cuahang@gmail.com');
