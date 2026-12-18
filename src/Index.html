@@ -138,6 +138,17 @@
   button.btn.next-st:hover { background: #dbeafe; }
   .status-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
   .status-bar .btn.current { background: var(--primary); color: #fff; border-color: var(--primary); opacity: 1; }
+  /* Bản quyền */
+  #lockScreen { position: fixed; inset: 0; z-index: 95; background: #f5f6f8; display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
+  #lockScreen[hidden] { display: none; }
+  .lock-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; width: 100%; max-width: 440px; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
+  .lock-ico { font-size: 40px; text-align: center; }
+  .lock-card h2 { text-align: center; margin: 8px 0 6px; font-size: 20px; }
+  .lock-card #lockReason { text-align: center; margin: 0 0 18px; }
+  .lock-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .lock-actions .btn.primary { flex: 1; }
+  .license-bar { background: #fef3c7; color: #92400e; border-bottom: 1px solid #fde68a; padding: 8px 16px; font-size: 13.5px; text-align: center; cursor: pointer; }
+  .license-bar[hidden] { display: none; }
   .settings-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .settings-row input { width: 120px; margin: 0; }
 
@@ -223,6 +234,24 @@
   </nav>
   <a id="fileBadge" class="file-badge" target="_blank" rel="noopener"></a>
 </header>
+<div id="licenseBar" class="license-bar" hidden onclick="showTab('datafile')"></div>
+
+<!-- Màn hình khóa: chưa cấu hình email / hết hạn sử dụng -->
+<div id="lockScreen" hidden>
+  <div class="lock-card">
+    <div class="lock-ico">🔒</div>
+    <h2 id="lockTitle">Nhập email đăng ký để bắt đầu</h2>
+    <p id="lockReason" class="muted"></p>
+    <label for="lockEmail">Email đăng ký sử dụng app</label>
+    <input id="lockEmail" type="email" placeholder="ten@gmail.com" autocomplete="email"
+           onkeydown="if(event.key==='Enter')saveLicenseEmail($('lockSaveBtn'),'lockEmail')">
+    <div class="lock-actions">
+      <button class="btn primary" id="lockSaveBtn" onclick="saveLicenseEmail(this,'lockEmail')">Lưu &amp; kiểm tra</button>
+      <button class="btn" onclick="recheckLicense(this)">↻ Kiểm tra lại</button>
+    </div>
+    <p class="muted note">Đã gia hạn? Bấm <b>Kiểm tra lại</b>. Hạn sử dụng tính đến hết ngày ghi trong danh sách đăng ký.</p>
+  </div>
+</div>
 
 <main>
   <!-- TỔNG QUAN -->
@@ -316,6 +345,17 @@
     <div class="card pad" id="currentFile"></div>
 
     <div class="card pad" style="margin-top:16px">
+      <h4>🔑 Bản quyền sử dụng</h4>
+      <div id="licenseInfo"></div>
+      <label for="licenseEmail">Email đăng ký</label>
+      <div class="link-row">
+        <input id="licenseEmail" type="email" placeholder="ten@gmail.com" autocomplete="email">
+        <button class="btn primary" onclick="saveLicenseEmail(this,'licenseEmail')">Lưu email</button>
+        <button class="btn" onclick="recheckLicense(this)">↻ Kiểm tra lại</button>
+      </div>
+    </div>
+
+    <div class="card pad" style="margin-top:16px">
       <h4>🔗 Dùng Google Sheet</h4>
       <p class="muted">Dán link của một Google Sheet trên Drive của bạn (có thể là file trống). App sẽ tự tạo các sheet
         cần thiết (sản phẩm, khách hàng, đơn hàng, nhập kho, nhà cung cấp, phiếu thu/chi, cài đặt) nếu chưa có.</p>
@@ -361,7 +401,16 @@ function api(fn) {
   return new Promise(function (resolve, reject) {
     var runner = google.script.run
       .withSuccessHandler(resolve)
-      .withFailureHandler(function (e) { reject(e && e.message ? e.message : String(e)); });
+      .withFailureHandler(function (e) {
+        var msg = e && e.message ? e.message : String(e);
+        // Server từ chối vì hết hạn sử dụng -> hiện màn hình khóa
+        var i = msg.indexOf('[LICENSE] ');
+        if (i >= 0) {
+          msg = msg.slice(i + 10);
+          showLock({ ok: false, email: S.license && S.license.email, reason: msg });
+        }
+        reject(msg);
+      });
     runner[fn].apply(runner, args);
   });
 }
@@ -453,16 +502,77 @@ function formData(form) {
 /* ================= Tải dữ liệu ================= */
 function reload() {
   $('loading').classList.remove('hide');
-  return Promise.all([api('getBootstrap'), api('getReport')]).then(function (r) {
+  // Kiểm tra hạn sử dụng trước (getBootstrap), còn hạn mới tải báo cáo
+  return api('getBootstrap').then(function (b) {
+    if (b.locked) return [b, null];
+    return api('getReport').then(function (rep) { return [b, rep]; });
+  }).then(function (r) {
+    if (r[0].locked) { S.license = r[0].license; showLock(r[0].license); return; }
+    hideLock();
     S.products = []; S.customers = []; S.orders = []; S.imports = []; S.suppliers = []; S.receipts = []; S.payouts = []; S.dataFile = null; S.monthly = null;
+    S.needsSetup = false;
     Object.assign(S, r[0]); S.report = r[1];
+    renderLicenseBar();
     $('orderStatusFilter').innerHTML = '<option value="">Tất cả trạng thái</option>' + options(S.statuses) +
       '<option value="__debt">Còn nợ tiền</option>';
     if (S.needsSetup) showTab('datafile');
     else if (currentTab() === 'report') showTab('report');
     else renderAll();
-  }).catch(function (e) { toast('Lỗi tải dữ liệu: ' + e, true); })
+  }).catch(function (e) { if (!$('lockScreen').hidden) return; toast('Lỗi tải dữ liệu: ' + e, true); })
     .finally(function () { $('loading').classList.add('hide'); });
+}
+
+/* ================= Bản quyền (hạn sử dụng) ================= */
+function viDate(ymd) { if (!ymd) return ''; var p = ymd.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+function showLock(lic) {
+  lic = lic || {};
+  $('lockReason').textContent = lic.reason || 'App đang bị khóa.';
+  $('lockEmail').value = lic.email || '';
+  $('lockTitle').textContent = !lic.email ? 'Nhập email đăng ký để bắt đầu' :
+    lic.endDate ? 'App đã hết hạn sử dụng' : 'Không thể sử dụng app';
+  $('lockScreen').hidden = false;
+  $('licenseBar').hidden = true;
+  closeModal();
+  $('loading').classList.add('hide');
+  if (!lic.email) setTimeout(function () { $('lockEmail').focus(); }, 50);
+}
+function hideLock() { $('lockScreen').hidden = true; }
+/** Lưu email (màn hình khóa hoặc tab Dữ liệu) rồi kiểm tra hạn ngay. */
+function saveLicenseEmail(btn, inputId) {
+  var email = $(inputId).value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Email không hợp lệ', true);
+  if (S.license && S.license.ok && email.toLowerCase() !== S.license.email &&
+      !confirm('Đổi email đăng ký sang ' + email + '? Nếu email này không còn hạn, app sẽ bị khóa ngay.')) return;
+  busy(btn, true);
+  api('setLicenseEmail', email).then(function (lic) {
+    S.license = lic;
+    if (!lic.ok) { showLock(lic); return; }
+    toast('Email hợp lệ, được dùng app đến hết ngày ' + viDate(lic.endDate));
+    return reload();
+  }).catch(function (e) { toast(e, true); }).finally(function () { busy(btn, false); });
+}
+function recheckLicense(btn) {
+  busy(btn, true);
+  api('getLicenseStatus', true).then(function (lic) {
+    S.license = lic;
+    if (!lic.ok) { showLock(lic); toast('Vẫn chưa sử dụng được: ' + lic.reason, true); return; }
+    toast('Đã gia hạn, dùng được đến hết ngày ' + viDate(lic.endDate)); return reload();
+  }).catch(function (e) { toast(e, true); }).finally(function () { busy(btn, false); });
+}
+/** Thanh nhắc gia hạn (còn ≤ 7 ngày) và thẻ thông tin trong tab Dữ liệu. */
+function renderLicenseBar() {
+  var lic = S.license || {};
+  $('licenseBar').hidden = !lic.warn;
+  if (lic.warn) {
+    $('licenseBar').textContent = '⏳ App sẽ hết hạn sử dụng ' + (lic.daysLeft === 0 ? 'vào cuối ngày hôm nay' : 'sau ' + lic.daysLeft + ' ngày') +
+      ' (hết ngày ' + viDate(lic.endDate) + '). Vui lòng liên hệ để gia hạn.';
+  }
+  $('licenseInfo').innerHTML = lic.email
+    ? '<div class="kv" style="margin:0 0 10px"><div class="k">Email đăng ký</div><div><b>' + esc(lic.email) + '</b></div>' +
+      '<div class="k">Hạn sử dụng</div><div>đến hết ngày <b>' + viDate(lic.endDate) + '</b> <span class="' + (lic.warn ? 'warn-text' : 'muted') +
+      '">(còn ' + lic.daysLeft + ' ngày)</span></div></div>'
+    : '';
+  if (document.activeElement !== $('licenseEmail')) $('licenseEmail').value = lic.email || '';
 }
 function refreshReport() { api('getReport').then(function (r) { S.report = r; renderDashboard(); }); }
 function renderAll() { renderDashboard(); renderOrders(); renderProducts(); renderCustomers(); renderImports(); renderDataFile(); }

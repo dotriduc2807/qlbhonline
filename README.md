@@ -18,6 +18,7 @@ Web app quản lý bán hàng chạy trên **Google Apps Script**. Mọi dữ li
 - **Nhập kho**: phiếu nhập cộng vào tồn kho, cập nhật giá nhập và ghi công nợ nhà cung cấp.
 - **Báo cáo doanh thu theo tháng**: chọn tháng để xem tổng tiền thu, doanh thu sau giảm giá, giá vốn, lợi nhuận gộp, tiền chưa thu; chia theo kênh bán, sản phẩm, ngày; bảng 12 tháng trong năm. Bấm **Xuất Excel / PDF** để tạo file báo cáo trên Google Drive và tải về, hoặc **In** trực tiếp.
   *Không tính đơn đã hủy. Giá vốn lấy theo giá nhập hiện tại của sản phẩm, nên nếu giá nhập thay đổi thì lợi nhuận các tháng cũ cũng được tính lại theo giá mới.*
+- **Hạn sử dụng app theo email đăng ký**: quá ngày hết hạn trong danh sách bản quyền thì app bị khóa (xem mục bên dưới).
 - **File dữ liệu**: dán link một Google Sheet bất kỳ (kể cả file trống) để dùng làm nơi lưu dữ liệu; app tự tạo các sheet cần thiết. Có nút mở file trên Google Sheets và tải về Excel.
 
 ## Cấu trúc dữ liệu (các sheet)
@@ -49,15 +50,30 @@ Khi bạn chọn một Google Sheet, app **tự tạo** sheet nào còn thiếu 
 2. Dán code:
    - Xóa nội dung file `Code.gs` có sẵn, rồi dán nội dung file [`src/Code.gs`](src/Code.gs) vào.
    - Bấm **+ → HTML**, đặt tên là `Index` (đúng chữ hoa I), rồi dán nội dung [`src/Index.html`](src/Index.html) vào.
-3. Bấm 💾 **Lưu**. Chọn hàm `getDataFileInfo` trên thanh công cụ rồi bấm **Chạy** để cấp quyền: *Xem xét quyền → chọn tài khoản → Nâng cao → Đi tới… → Cho phép*.
+3. Bấm 💾 **Lưu**. Chọn hàm `getLicenseStatus` trên thanh công cụ rồi bấm **Chạy** để cấp quyền: *Xem xét quyền → chọn tài khoản → Nâng cao → Đi tới… → Cho phép*.
 4. **Triển khai → Tùy chọn triển khai mới → loại: Ứng dụng web**:
    - *Thực thi với tư cách*: **Tôi**
    - *Người có quyền truy cập*: **Chỉ mình tôi** (hoặc *Bất kỳ ai có tài khoản Google* nếu muốn nhân viên dùng chung)
    - Bấm **Triển khai** và mở **URL ứng dụng web** (lưu lại hoặc ghim lên màn hình điện thoại).
 5. Tạo một Google Sheet để chứa dữ liệu (ví dụ mở <https://sheets.new>), rồi copy link của nó.
-6. Lần đầu mở app, mục **File dữ liệu** hiện ra: dán link vào và bấm **Dùng file này**. App tự tạo các sheet cần thiết trong file đó.
+6. Lần đầu mở app, màn hình **Nhập email đăng ký** hiện ra: nhập email đã được đăng ký sử dụng (xem mục *Hạn sử dụng app* bên dưới) rồi bấm **Lưu & kiểm tra**.
+7. Sau đó mục **File dữ liệu** hiện ra: dán link vào và bấm **Dùng file này**. App tự tạo các sheet cần thiết trong file đó.
 
    File đang dùng hiện ở góc trên bên phải; bấm vào để mở trên Google Sheets. Có thể đổi sang Google Sheet khác bất kỳ lúc nào trong mục **File dữ liệu**. Muốn lấy dữ liệu ra Excel, bấm **⬇ Tải về Excel**.
+
+## Hạn sử dụng app (bản quyền theo email)
+
+- Người dùng nhập **email đăng ký** khi mở app lần đầu (đổi lại được trong tab **Dữ liệu → Bản quyền sử dụng**). Email được lưu trong *Script Properties* (`LICENSE_EMAIL`) của dự án Apps Script.
+- Mỗi lần mở app, app tìm email đó trong **file danh sách bản quyền** (hằng số `LICENSE_FILE_ID` đầu file `Code.gs`) và lấy cột **enddate**:
+  - **Ngày hiện tại lớn hơn enddate** → app bị khóa: chỉ hiện màn hình *App đã hết hạn sử dụng*, mọi thao tác đọc/ghi dữ liệu đều bị server từ chối (không chỉ ẩn giao diện).
+  - Đúng ngày enddate vẫn dùng được đến hết ngày (tính theo múi giờ của dự án, mặc định `Asia/Ho_Chi_Minh`).
+  - Email không có trong danh sách, hoặc enddate trống/sai định dạng → cũng bị khóa.
+  - Còn ≤ 7 ngày: hiện thanh nhắc gia hạn ở đầu trang.
+- **Cấu trúc file danh sách**: một dòng tiêu đề (trong 5 dòng đầu) có cột email (tiêu đề `Email`/`Mail`) và cột ngày hết hạn (tiêu đề `EndDate`/`End date`/`Ngày hết hạn`/`Hết hạn`…, không phân biệt hoa thường, có dấu hay không). Email so khớp không phân biệt hoa thường; một email có nhiều dòng thì lấy enddate xa nhất. enddate là ô kiểu ngày, hoặc chữ dạng `dd/mm/yyyy`, `dd-mm-yyyy`, `yyyy-mm-dd`.
+- **Tài khoản Google triển khai app phải có quyền xem file danh sách** (chia sẻ quyền Người xem, hoặc *Bất kỳ ai có đường liên kết đều xem được*).
+- Gia hạn: sửa enddate trong file danh sách, người dùng bấm **↻ Kiểm tra lại** (hoặc mở lại app) là dùng tiếp. Trong lúc đang dùng, kết quả kiểm tra được nhớ tối đa 10 phút. Nếu tạm thời không đọc được file danh sách, app dùng enddate đọc được lần gần nhất của cùng email.
+
+> ⚠️ Giới hạn của cách này: email do người dùng tự nhập, nên ai biết một email còn hạn trong danh sách đều có thể nhập email đó. Người có quyền sửa code Apps Script cũng có thể bỏ đoạn kiểm tra. Ngoài ra, người được quyền xem file danh sách sẽ thấy email và hạn của mọi khách trong file: nên để file danh sách chỉ gồm email + enddate.
 
 ## Dùng trên điện thoại như một app
 

@@ -99,9 +99,22 @@
       return {
         getProperty: function (k) { return props.hasOwnProperty(k) ? props[k] : null; },
         setProperty: function (k, v) { props[k] = String(v); },
+        deleteProperty: function (k) { delete props[k]; },
       };
     },
   };
+  // Bộ nhớ tạm có thời hạn (giây), giống CacheService.getScriptCache()
+  var cacheStore = {};
+  window.CacheService = {
+    getScriptCache: function () {
+      return {
+        get: function (k) { var e = cacheStore[k]; return e && e.exp > Date.now() ? e.v : null; },
+        put: function (k, v, sec) { cacheStore[k] = { v: String(v), exp: Date.now() + (sec || 600) * 1000 }; },
+        remove: function (k) { delete cacheStore[k]; },
+      };
+    },
+  };
+  window.__clearCache = function () { cacheStore = {}; };
   window.LockService = { getScriptLock: function () { return { waitLock: function () {}, releaseLock: function () {} }; } };
 
   // google.script.run: gọi hàm global, trả kết quả bất đồng bộ, mô phỏng tuần tự hóa JSON
@@ -114,6 +127,8 @@
           var args = JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments)));
           setTimeout(function () {
             try {
+              // Mỗi lần gọi server là một lần chạy mới: biến toàn cục của Code.gs được làm mới
+              if (typeof licenseMemo_ !== 'undefined') licenseMemo_ = null;
               var res = window[name].apply(null, args);
               ok && ok(res === undefined ? null : JSON.parse(JSON.stringify(res)));
             } catch (e) {
@@ -129,6 +144,20 @@
 
   // Dữ liệu mẫu (chạy sau khi Code.gs đã được nạp)
   window.__seed = function () {
+    // File bản quyền giả lập: cùng ID với LICENSE_FILE_ID trong Code.gs
+    var lic = new Spreadsheet('Danh sách bản quyền');
+    delete files[lic.id]; lic.id = LICENSE_FILE_ID; files[lic.id] = lic;
+    var dd = function (n) { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+    lic.insertSheet('Sheet1').getRange(1, 1, 6, 3).setValues([
+      ['Email', 'EndDate', 'Ghi chú'],
+      ['cuahang@example.com', dd(60), 'Còn hạn'],
+      ['HetHan@Example.com', dd(-1), 'Hết hạn hôm qua'],
+      ['homnay@example.com', dd(0), 'Hết hạn cuối ngày hôm nay'],
+      ['sapheth@example.com', dd(3), 'Còn 3 ngày'],
+      ['chuoi@example.com', '31/12/2020', 'Ngày dạng chữ, đã hết hạn'],
+    ]);
+    PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', 'cuahang@example.com');
+    licenseMemo_ = null;
     setup();
     var ps = [
       ['Áo thun basic trắng', 'Áo', 'Cái', 65000, 129000, 40],

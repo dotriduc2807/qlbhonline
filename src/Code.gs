@@ -57,6 +57,134 @@ function setup() {
   ensureSheets_();
 }
 
+/* ======================= Bản quyền (hạn sử dụng app) ======================= */
+/*
+ * Người dùng nhập email đăng ký (lưu ở Script Properties: LICENSE_EMAIL).
+ * App tìm email đó trong file bản quyền và lấy cột enddate:
+ *   hôm nay (theo múi giờ của script) > enddate  -> khóa app, mọi API dữ liệu đều bị từ chối.
+ * Email không có trong file, hoặc enddate trống/sai -> cũng khóa.
+ * File bản quyền: tài khoản triển khai app phải có quyền XEM file này.
+ */
+const LICENSE_FILE_ID = '1_6kSZpdJ5EeQezrnjYTbUa-8m_7AiIT9Iu7DOS_XeEQ';
+const LICENSE_TAG = '[LICENSE] ';        // tiền tố lỗi để giao diện biết phải hiện màn hình khóa
+const LICENSE_CACHE_SECONDS = 600;       // đọc lại file bản quyền tối đa 10 phút/lần
+const LICENSE_WARN_DAYS = 7;             // nhắc gia hạn khi còn <= 7 ngày
+
+let licenseMemo_ = null; // kết quả kiểm tra trong một lần gọi server
+
+/** Chuẩn hóa tiêu đề cột: thường, bỏ dấu, bỏ khoảng trắng/gạch. */
+function headerKey_(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/[\s_\-.]/g, '');
+}
+const LICENSE_EMAIL_HEADERS = ['email', 'mail', 'gmail', 'emaildangky', 'taikhoan'];
+const LICENSE_END_HEADERS = ['enddate', 'ngayhethan', 'hethan', 'hansudung', 'ngayketthuc', 'expire', 'expiry',
+  'expiredate', 'expirydate', 'expirationdate', 'end'];
+
+function normEmail_(e) { return str_(e).toLowerCase(); }
+function validEmail_(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); }
+
+/**
+ * Tìm enddate của email trong file bản quyền. Trả về chuỗi 'yyyy-MM-dd', '' nếu không có email,
+ * hoặc ném lỗi nếu không đọc được file. Email xuất hiện nhiều dòng -> lấy enddate xa nhất.
+ */
+function lookupEndDate_(email) {
+  const file = SpreadsheetApp.openById(LICENSE_FILE_ID);
+  let found = null, structureOk = false;
+  file.getSheets().forEach(function (sh) {
+    const values = sh.getDataRange().getValues();
+    // Dòng tiêu đề nằm trong 5 dòng đầu
+    for (let h = 0; h < Math.min(5, values.length); h++) {
+      const keys = values[h].map(headerKey_);
+      const ce = keys.findIndex(function (k) { return LICENSE_EMAIL_HEADERS.indexOf(k) >= 0; });
+      const cd = keys.findIndex(function (k) { return LICENSE_END_HEADERS.indexOf(k) >= 0; });
+      if (ce < 0 || cd < 0) continue;
+      structureOk = true;
+      for (let r = h + 1; r < values.length; r++) {
+        if (normEmail_(values[r][ce]) !== email) continue;
+        let d;
+        try { d = parseDay_(values[r][cd], 'enddate'); } catch (e) { d = ''; }
+        if (!d) continue;
+        const key = fmt_(d, 'yyyy-MM-dd');
+        if (!found || key > found) found = key;
+      }
+      break;
+    }
+  });
+  if (!structureOk) throw new Error('File bản quyền không có cột email và enddate.');
+  return found || '';
+}
+
+/**
+ * Trạng thái bản quyền: { ok, email, endDate ('yyyy-MM-dd'), daysLeft, reason, warn }.
+ * force = true: bỏ qua bộ nhớ tạm, đọc lại file bản quyền ngay.
+ */
+function licenseStatus_(force) {
+  if (licenseMemo_ && !force) return licenseMemo_;
+  const props = PropertiesService.getScriptProperties();
+  const email = normEmail_(props.getProperty('LICENSE_EMAIL'));
+  const st = { ok: false, email: email, endDate: '', daysLeft: null, reason: '', warn: false };
+  if (!email) {
+    st.reason = 'Chưa cấu hình email đăng ký sử dụng app.';
+    return (licenseMemo_ = st);
+  }
+  const cache = CacheService.getScriptCache();
+  const cacheKey = 'lic:' + email;
+  let end = force ? null : cache.get(cacheKey);
+  if (end === null) {
+    try {
+      end = lookupEndDate_(email);
+      cache.put(cacheKey, end, LICENSE_CACHE_SECONDS);
+      props.setProperty('LICENSE_LAST', JSON.stringify({ email: email, end: end }));
+    } catch (e) {
+      // Không đọc được file (mạng, quyền...): dùng hạn đã đọc được lần gần nhất của chính email này
+      const last = JSON.parse(props.getProperty('LICENSE_LAST') || 'null');
+      if (last && last.email === email) {
+        end = last.end;
+      } else {
+        st.reason = 'Không kiểm tra được hạn sử dụng: ' + String(e.message).replace(/\.?\s*$/, '.') +
+          ' Tài khoản triển khai app cần có quyền xem file bản quyền.';
+        return (licenseMemo_ = st);
+      }
+    }
+  }
+  if (!end) {
+    st.reason = 'Email ' + email + ' chưa được đăng ký sử dụng app (không có trong danh sách bản quyền).';
+    return (licenseMemo_ = st);
+  }
+  const today = fmt_(new Date(), 'yyyy-MM-dd');
+  st.endDate = end;
+  st.daysLeft = Math.round((Date.UTC.apply(null, ymdParts_(end)) - Date.UTC.apply(null, ymdParts_(today))) / 86400000);
+  if (today > end) {
+    st.reason = 'App đã hết hạn sử dụng từ ngày ' + viDate_(end) + '. Vui lòng liên hệ để gia hạn.';
+  } else {
+    st.ok = true;
+    st.warn = st.daysLeft <= LICENSE_WARN_DAYS;
+  }
+  return (licenseMemo_ = st);
+}
+function ymdParts_(s) { const p = s.split('-').map(Number); return [p[0], p[1] - 1, p[2]]; }
+function viDate_(s) { const p = s.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+
+function requireLicense_() {
+  const st = licenseStatus_();
+  if (!st.ok) throw new Error(LICENSE_TAG + st.reason);
+}
+
+/** API: trạng thái bản quyền (force = đọc lại file ngay, dùng cho nút "Kiểm tra lại"). */
+function getLicenseStatus(force) {
+  return licenseStatus_(!!force);
+}
+
+/** API: lưu email đăng ký rồi kiểm tra ngay. Không bị chặn khi app đang khóa. */
+function setLicenseEmail(email) {
+  email = normEmail_(email);
+  if (!validEmail_(email)) throw new Error('Email không hợp lệ.');
+  PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', email);
+  licenseMemo_ = null;
+  return licenseStatus_(true);
+}
+
 /* ======================= Helpers ======================= */
 
 /**
@@ -70,6 +198,7 @@ function ss_() {
 }
 
 function trySS_() {
+  requireLicense_(); // mọi API đọc/ghi dữ liệu đều đi qua đây -> hết hạn là bị chặn hết
   const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
   if (id) return SpreadsheetApp.openById(id);
   return SpreadsheetApp.getActiveSpreadsheet() || null;
@@ -156,7 +285,7 @@ function parseDay_(v, label) {
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   if (/^\d{4}-\d\d-\d\dT/.test(s) && !isNaN(new Date(s))) return new Date(s);
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/); // dd/mm/yyyy, dd-mm-yyyy, dd.mm.yyyy
   if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
   throw new Error((label || 'Ngày') + ' không hợp lệ: ' + s);
 }
@@ -230,10 +359,14 @@ function clean_(obj) {
 /* ======================= API: dữ liệu chung ======================= */
 
 function getBootstrap() {
+  // Kiểm tra hạn sử dụng trước khi đọc bất kỳ dữ liệu nào
+  const license = licenseStatus_(true);
+  if (!license.ok) return { locked: true, license: license };
   const ss = trySS_();
-  if (!ss) return { needsSetup: true };
+  if (!ss) return { needsSetup: true, license: license };
   ensureSheets_(ss);
   return {
+    license: license,
     dataFile: fileInfo_(ss),
     products: readTable_('SanPham').map(clean_),
     customers: readTable_('KhachHang').map(clean_),
