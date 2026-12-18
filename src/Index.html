@@ -149,6 +149,9 @@
   .lock-actions .btn.primary { flex: 1; }
   .license-bar { background: #fef3c7; color: #92400e; border-bottom: 1px solid #fde68a; padding: 8px 16px; font-size: 13.5px; text-align: center; cursor: pointer; }
   .license-bar[hidden] { display: none; }
+  .qr-img { display: block; width: 240px; max-width: 100%; margin: 12px auto 8px; border-radius: 8px; }
+  .qr-kv { margin: 0 auto 4px; max-width: 360px; }
+  #qrBox { margin-top: 10px; }
   .gmail-input { display: flex; align-items: stretch; flex: 1; min-width: 0; }
   .gmail-input input { flex: 1; min-width: 0; margin: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
   .gmail-input span { display: flex; align-items: center; padding: 0 10px; background: #f3f4f6; border: 1px solid #d1d5db;
@@ -374,6 +377,22 @@
         <input id="expiryWarnDays" type="number" min="0">
       </div>
       <button class="btn primary" style="margin-top:12px" onclick="saveWarnSettings(this)">Lưu cài đặt</button>
+    </div>
+
+    <div class="card pad" id="bankCard" style="margin-top:16px">
+      <h4>💳 Tài khoản nhận tiền (mã QR thanh toán)</h4>
+      <p class="muted">Dùng để tạo mã <b>QR VietQR</b> theo đúng số tiền cần thu của đơn (trong chi tiết đơn và phiếu in). Khách quét bằng
+        app ngân hàng bất kỳ, số tiền và nội dung <i>TT mã đơn</i> được điền sẵn. Để trống cả 3 ô để tắt.</p>
+      <div class="form-grid">
+        <div><label for="bankBin">Ngân hàng</label>
+          <select id="bankBin" onchange="$('bankBinOther').hidden = this.value !== 'other'"></select>
+          <input id="bankBinOther" placeholder="Mã BIN 6 số, vd 970436" inputmode="numeric" maxlength="6" hidden style="margin-top:6px"></div>
+        <div><label for="bankAccount">Số tài khoản</label><input id="bankAccount" inputmode="numeric" autocomplete="off"></div>
+        <div class="full"><label for="bankAccountName">Tên chủ tài khoản</label>
+          <input id="bankAccountName" placeholder="NGUYEN VAN A" autocapitalize="characters" autocomplete="off"></div>
+      </div>
+      <button class="btn primary" style="margin-top:12px" onclick="submitBankSettings(this)">Lưu tài khoản</button>
+      <div id="bankPreview"></div>
     </div>
 
     <div class="card pad muted" style="margin-top:16px">
@@ -695,6 +714,7 @@ function renderDataFile() {
     : '<div class="alert">Chưa mở được file dữ liệu.</div>';
   if (document.activeElement !== $('lowStockDefault')) $('lowStockDefault').value = num(S.settings.lowStockDefault);
   if (document.activeElement !== $('expiryWarnDays')) $('expiryWarnDays').value = num(S.settings.expiryWarnDays);
+  renderBankSettings();
 }
 
 /* ================= Công nợ & tồn kho: tiện ích ================= */
@@ -1197,9 +1217,12 @@ function openOrderDetail(ma) {
       (receipts.length ? '<div class="muted note">' + receipts.map(function (r) {
         return '🧾 ' + esc(r.MaPT) + ' · ' + fmtDate(r.NgayThu, true) + ' · ' + money(r.SoTien) + ' · ' + esc(r.HinhThuc) + (r.GhiChu ? ' · ' + esc(r.GhiChu) : '');
       }).join('<br>') + '</div>' : '') +
-      (num(o.ConNo) > 0 ? '<div class="pay-row"><input id="payAmount" type="number" min="0" value="' + num(o.ConNo) + '" aria-label="Số tiền thu">' +
+      (num(o.ConNo) > 0 ? '<div class="pay-row"><input id="payAmount" type="number" min="0" value="' + num(o.ConNo) + '" aria-label="Số tiền thu"' +
+        ' oninput="updateOrderQr(\'' + esc(ma) + '\')">' +
         '<select id="payMethod" aria-label="Hình thức">' + methodOptions() + '</select>' +
-        '<button class="btn primary" onclick="collectOrder(this,\'' + esc(ma) + '\')">Thu tiền</button></div>' : '');
+        '<button class="btn primary" onclick="collectOrder(this,\'' + esc(ma) + '\')">Thu tiền</button>' +
+        (cancelled ? '' : '<button class="btn" onclick="toggleOrderQr(\'' + esc(ma) + '\')">📱 QR</button>') + '</div>' +
+        '<div id="qrBox" hidden></div>' : '');
     $('modal').innerHTML = modalShell('Đơn hàng ' + esc(ma) + ' ' + badge(o.TrangThai),
       '<div class="kv"><div class="k">Ngày đặt</div><div>' + fmtDate(o.NgayDat, true) + '</div>' +
       '<div class="k">Khách hàng</div><div>' + esc(o.TenKH) + ' <span class="muted">(' + esc(o.MaKH) + ')</span></div>' +
@@ -1217,6 +1240,86 @@ function openOrderDetail(ma) {
     $('modal').dataset.items = JSON.stringify(items);
   }).catch(function (e) { toast(e, true); closeModal(); });
 }
+/* ================= Mã QR thanh toán (VietQR) ================= */
+// Ngân hàng phổ biến: [mã BIN, tên]. Ngân hàng khác: chọn "Khác" và nhập mã BIN.
+var BANKS = [
+  ['970436', 'Vietcombank'], ['970415', 'VietinBank'], ['970418', 'BIDV'], ['970405', 'Agribank'],
+  ['970407', 'Techcombank'], ['970422', 'MB Bank'], ['970416', 'ACB'], ['970432', 'VPBank'], ['970423', 'TPBank'],
+  ['970403', 'Sacombank'], ['970441', 'VIB'], ['970437', 'HDBank'], ['970443', 'SHB'], ['970448', 'OCB'],
+  ['970426', 'MSB'], ['970440', 'SeABank'], ['970431', 'Eximbank'], ['970449', 'LPBank'], ['970428', 'Nam A Bank'],
+  ['970409', 'Bac A Bank'], ['970429', 'SCB'], ['970425', 'ABBANK'], ['970427', 'VietABank'], ['970412', 'PVcomBank'],
+  ['970452', 'KienlongBank'], ['970438', 'BaoViet Bank'], ['970454', 'BVBank (Bản Việt)'], ['970419', 'NCB'],
+  ['970430', 'PGBank'], ['970433', 'VietBank'], ['970400', 'Saigonbank'], ['546034', 'Cake by VPBank'],
+];
+function bankName(bin) { var b = BANKS.find(function (x) { return x[0] === bin; }); return b ? b[1] : 'Ngân hàng ' + bin; }
+function bankReady() { var s = S.settings; return !!(s.bankBin && s.bankAccount && s.bankAccountName); }
+function bankText() { var s = S.settings; return bankName(s.bankBin) + ' · ' + s.bankAccount + ' · ' + s.bankAccountName; }
+/** Nội dung chuyển khoản: không dấu, ngắn (giới hạn của ngân hàng). */
+function qrInfo(ma) { return ('TT ' + ma).slice(0, 25); }
+/** Ảnh QR theo chuẩn VietQR (quét được bằng mọi app ngân hàng), tạo bởi dịch vụ img.vietqr.io. */
+function qrUrl(amount, info) {
+  var s = S.settings;
+  return 'https://img.vietqr.io/image/' + encodeURIComponent(s.bankBin) + '-' + encodeURIComponent(s.bankAccount) + '-compact2.png' +
+    '?' + (num(amount) > 0 ? 'amount=' + Math.round(num(amount)) + '&' : '') + 'addInfo=' + encodeURIComponent(info || '') +
+    '&accountName=' + encodeURIComponent(s.bankAccountName);
+}
+function qrBlock(amount, info) {
+  return '<img class="qr-img" src="' + esc(qrUrl(amount, info)) + '" alt="Mã QR chuyển khoản ' + money(amount) + '"' +
+    ' onerror="this.replaceWith(Object.assign(document.createElement(\'div\'),{className:\'alert\',textContent:\'Không tải được ảnh QR (cần kết nối mạng). Khách có thể chuyển khoản theo thông tin bên dưới.\'}))">' +
+    '<div class="kv qr-kv"><div class="k">Ngân hàng</div><div>' + esc(bankName(S.settings.bankBin)) + '</div>' +
+    '<div class="k">Số tài khoản</div><div><b>' + esc(S.settings.bankAccount) + '</b></div>' +
+    '<div class="k">Chủ tài khoản</div><div>' + esc(S.settings.bankAccountName) + '</div>' +
+    (amount > 0 ? '<div class="k">Số tiền</div><div><b>' + money(amount) + '</b></div>' : '') +
+    '<div class="k">Nội dung</div><div>' + esc(info) + '</div></div>';
+}
+function toggleOrderQr(ma) {
+  var box = $('qrBox');
+  box.hidden = !box.hidden;
+  if (!box.hidden) updateOrderQr(ma);
+}
+function updateOrderQr(ma) {
+  var box = $('qrBox');
+  if (!box || box.hidden) return;
+  if (!bankReady()) {
+    box.innerHTML = '<div class="alert">Chưa cấu hình tài khoản nhận tiền. <a href="#" onclick="closeModal();showTab(\'datafile\');return false">Cấu hình ở tab Dữ liệu</a>.</div>';
+    return;
+  }
+  var amt = num($('payAmount').value);
+  clearTimeout(box._t);
+  box._t = setTimeout(function () {
+    box.innerHTML = amt > 0 ? qrBlock(amt, qrInfo(ma)) : '<div class="alert">Nhập số tiền để tạo mã QR.</div>';
+  }, 300);
+}
+function renderBankSettings() {
+  var s = S.settings, sel = $('bankBin');
+  if (!sel.options.length) {
+    sel.innerHTML = '<option value="">— Chọn ngân hàng —</option>' + BANKS.map(function (b) {
+      return '<option value="' + b[0] + '">' + esc(b[1]) + '</option>';
+    }).join('') + '<option value="other">Khác (nhập mã BIN)</option>';
+  }
+  var ae = document.activeElement; // đang gõ trong form thì không ghi đè
+  if (ae && ae.tagName !== 'BUTTON' && $('bankCard').contains(ae)) return;
+  var known = !s.bankBin || BANKS.some(function (b) { return b[0] === s.bankBin; });
+  sel.value = known ? s.bankBin : 'other';
+  $('bankBinOther').hidden = known; $('bankBinOther').value = known ? '' : s.bankBin;
+  $('bankAccount').value = s.bankAccount || ''; $('bankAccountName').value = s.bankAccountName || '';
+  $('bankPreview').innerHTML = bankReady() ? '<div class="muted note">Xem thử (khách tự nhập số tiền):</div>' + qrBlock(0, 'Thanh toan') : '';
+}
+function submitBankSettings(btn) {
+  var bin = $('bankBin').value === 'other' ? $('bankBinOther').value.trim() : $('bankBin').value;
+  var data = { bankBin: bin, bankAccount: $('bankAccount').value.replace(/\s+/g, ''), bankAccountName: $('bankAccountName').value.trim() };
+  if (data.bankBin || data.bankAccount || data.bankAccountName) {
+    if (!/^\d{6}$/.test(data.bankBin)) return toast('Chọn ngân hàng (hoặc nhập mã BIN 6 số)', true);
+    if (!/^[0-9A-Za-z]{4,19}$/.test(data.bankAccount)) return toast('Số tài khoản không hợp lệ', true);
+    if (!data.bankAccountName) return toast('Nhập tên chủ tài khoản', true);
+  }
+  busy(btn, true);
+  api('saveBankSettings', data).then(function (s) {
+    S.settings = s; renderBankSettings();
+    toast(bankReady() ? 'Đã lưu tài khoản nhận tiền: ' + bankText() : 'Đã tắt mã QR thanh toán');
+  }).catch(function (e) { toast(e, true); }).finally(function () { busy(btn, false); });
+}
+
 function collectOrder(btn, ma) {
   var amt = num($('payAmount').value);
   if (amt <= 0) return toast('Nhập số tiền thu', true);
@@ -1247,7 +1350,12 @@ function printOrder(ma) {
     '</table><p class="r">Tạm tính: ' + money(o.TamTinh) + '<br>Giảm giá: −' + money(o.GiamGia) + '<br>Phí ship: ' + money(o.PhiShip) +
     '<br>Tổng cộng: ' + money(o.TongTien) + '<br>Đã thanh toán: ' + money(o.DaThu) +
     '<br><b>Cần thu: ' + money(o.ConNo) + '</b></p>' +
-    (o.GhiChu ? '<p>Ghi chú: ' + esc(o.GhiChu) + '</p>' : '') + '<script>print()<\/script></body></html>');
+    (o.GhiChu ? '<p>Ghi chú: ' + esc(o.GhiChu) + '</p>' : '') +
+    (o.TrangThai !== 'Đã hủy' && num(o.ConNo) > 0 && bankReady()
+      ? '<div style="text-align:center;margin-top:16px"><img src="' + esc(qrUrl(num(o.ConNo), qrInfo(ma))) + '" style="width:220px" alt="QR">' +
+        '<div style="font-size:13px">Quét mã để chuyển khoản ' + money(o.ConNo) + '<br>' + esc(bankText()) + '</div></div>' : '') +
+    // Chờ ảnh QR tải xong rồi mới in
+    '<script>window.onload=function(){print()}<\/script></body></html>');
   w.document.close();
 }
 

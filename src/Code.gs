@@ -30,7 +30,12 @@ const SETTINGS_DEFAULT = { lowStockDefault: 5, expiryWarnDays: 30 };
 const SETTINGS_DESC = {
   lowStockDefault: 'Mức tồn kho tối thiểu mặc định: tồn kho bằng hoặc thấp hơn mức này sẽ được cảnh báo nhập hàng',
   expiryWarnDays: 'Số ngày cảnh báo hết hạn: lô hàng còn hạn ít hơn hoặc bằng số ngày này sẽ được cảnh báo',
+  bankBin: 'Mã ngân hàng (BIN, 6 số) của tài khoản nhận tiền, dùng cho mã QR thanh toán VietQR',
+  bankAccount: 'Số tài khoản nhận tiền (mã QR thanh toán)',
+  bankAccountName: 'Tên chủ tài khoản nhận tiền (in hoa, không dấu)',
 };
+/** Cài đặt dạng chữ: tài khoản nhận tiền cho mã QR thanh toán. Để trống = không dùng QR. */
+const SETTINGS_TEXT_DEFAULT = { bankBin: '', bankAccount: '', bankAccountName: '' };
 
 /* ======================= Web app & menu ======================= */
 
@@ -534,11 +539,46 @@ function importOut_(e) {
 /* ======================= Cài đặt & cảnh báo tồn kho ======================= */
 
 function getSettings_() {
-  const s = Object.assign({}, SETTINGS_DEFAULT);
+  const s = Object.assign({}, SETTINGS_DEFAULT, SETTINGS_TEXT_DEFAULT);
   readTable_('CaiDat').forEach(function (r) {
-    if (Object.prototype.hasOwnProperty.call(s, r.Khoa) && str_(r.GiaTri) !== '') s[r.Khoa] = num_(r.GiaTri);
+    if (Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULT, r.Khoa) && str_(r.GiaTri) !== '') s[r.Khoa] = num_(r.GiaTri);
+    if (Object.prototype.hasOwnProperty.call(SETTINGS_TEXT_DEFAULT, r.Khoa)) s[r.Khoa] = str_(r.GiaTri).replace(/^'/, '');
   });
   return s;
+}
+
+/** Bỏ dấu tiếng Việt, in hoa (tên chủ tài khoản trên mã QR). */
+function plainUpper_(s) {
+  return str_(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * API: lưu tài khoản nhận tiền cho mã QR thanh toán. Để trống cả 3 ô = tắt QR.
+ * Lưu dạng chữ (tiền tố ') để Google Sheets không bỏ số 0 ở đầu số tài khoản.
+ */
+function saveBankSettings(input) {
+  const v = {
+    bankBin: str_(input.bankBin).replace(/\D/g, ''),
+    bankAccount: str_(input.bankAccount).replace(/\s+/g, ''),
+    bankAccountName: plainUpper_(input.bankAccountName),
+  };
+  const any = v.bankBin || v.bankAccount || v.bankAccountName;
+  if (any) {
+    if (!/^\d{6}$/.test(v.bankBin)) throw new Error('Chọn ngân hàng nhận tiền.');
+    if (!/^[0-9A-Za-z]{4,19}$/.test(v.bankAccount)) throw new Error('Số tài khoản chỉ gồm chữ số/chữ cái, dài 4–19 ký tự.');
+    if (!v.bankAccountName) throw new Error('Nhập tên chủ tài khoản.');
+    if (v.bankAccountName.length > 50) throw new Error('Tên chủ tài khoản quá dài (tối đa 50 ký tự).');
+  }
+  return withLock_(function () {
+    const rows = readTable_('CaiDat');
+    Object.keys(SETTINGS_TEXT_DEFAULT).forEach(function (k) {
+      const obj = { Khoa: k, GiaTri: v[k] ? "'" + v[k] : '', MoTa: SETTINGS_DESC[k] };
+      const ex = findBy_(rows, 'Khoa', k);
+      if (ex) writeRow_('CaiDat', ex._row, obj); else appendRows_('CaiDat', [obj]);
+    });
+    return getSettings_();
+  });
 }
 
 function saveSettings(input) {
