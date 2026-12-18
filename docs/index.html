@@ -1360,9 +1360,9 @@ function renderOrders() {
   var groups = {};
   if (keyOf) {
     rows.forEach(function (o, i) {
-      var k = keyOf(o), g = groups[k] || (groups[k] = { first: i, n: 0, total: 0, debt: 0, o: o });
+      var k = keyOf(o), g = groups[k] || (groups[k] = { first: i, n: 0, cancelled: 0, total: 0, debt: 0, o: o });
       g.n++; g.debt += num(o.ConNo);
-      if (o.TrangThai !== 'Đã hủy') g.total += num(o.TongTien);
+      if (o.TrangThai !== 'Đã hủy') g.total += num(o.TongTien); else g.cancelled++;
     });
     if (group === 'customer') {
       rows = rows.slice().sort(function (a, b) { return groups[keyOf(a)].first - groups[keyOf(b)].first; });
@@ -1400,7 +1400,8 @@ function groupRow(group, g, cols, cont) {
     title = '👤 ' + esc(o.TenKH) + (o.SDT ? ' · ' + esc(o.SDT) : '');
   }
   return '<tr class="group-row"><td colspan="' + cols + '">' + title + (cont ? ' <span class="muted">(tiếp)</span>' : '') +
-    '<span class="muted"> · ' + g.n + ' đơn · ' + money(g.total) + (g.debt > 0 ? ' · còn nợ <b class="debt">' + money(g.debt) + '</b>' : '') + '</span>' +
+    // Tổng tiền không tính đơn hủy: ghi rõ số đơn hủy để "2 đơn · 0 ₫" không gây hiểu nhầm
+    '<span class="muted"> · ' + g.n + ' đơn' + (g.cancelled ? ' (' + g.cancelled + ' hủy)' : '') + ' · ' + money(g.total) + (g.debt > 0 ? ' · còn nợ <b class="debt">' + money(g.debt) + '</b>' : '') + '</span>' +
     (group === 'customer' && o.MaKH ? '<button class="btn sm" onclick="openCustomerDetail(\'' + esc(o.MaKH) + '\')">Xem khách</button>' : '') +
     '</td></tr>';
 }
