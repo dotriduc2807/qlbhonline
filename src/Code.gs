@@ -42,12 +42,10 @@ const SETTINGS_TEXT_DEFAULT = { bankBin: '', bankAccount: '', bankAccountName: '
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('Quản lý bán hàng online')
+    // Chỉ dùng thẻ viewport: Apps Script từ chối nhiều thẻ meta khác
+    // ("Thẻ meta bạn chỉ định không được cho phép trong ngữ cảnh này").
+    // Thêm vào màn hình chính điện thoại vẫn được, không cần thẻ riêng.
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
-    // Cho phép thêm vào màn hình chính điện thoại như một app
-    .addMetaTag('mobile-web-app-capable', 'yes')
-    .addMetaTag('apple-mobile-web-app-capable', 'yes')
-    .addMetaTag('apple-mobile-web-app-title', 'Bán hàng')
-    .addMetaTag('apple-mobile-web-app-status-bar-style', 'black')
     // Cho phép trang trên GitHub Pages (docs/index.html) nhúng app vào khung
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }

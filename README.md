@@ -48,15 +48,18 @@ Khi mở Google Sheet dữ liệu, app **tự tạo** sheet nào còn thiếu (k
 
 ## Cài đặt (khoảng 5 phút, không cần lập trình)
 
-1. Mở <https://script.google.com> → **Dự án mới**, đặt tên, ví dụ *Quản lý bán hàng*.
+Tên nút theo giao diện Apps Script **tiếng Việt** (tiếng Anh trong ngoặc).
+
+1. Mở <https://script.google.com> → **Dự án mới** (*New project*). Bấm vào tên *Dự án không có tiêu đề* để đặt tên, ví dụ *Quản lý bán hàng*.
 2. Dán code:
    - Xóa nội dung file `Code.gs` có sẵn, rồi dán nội dung file [`src/Code.gs`](src/Code.gs) vào.
-   - Bấm **+ → HTML**, đặt tên là `Index` (đúng chữ hoa I), rồi dán nội dung [`src/Index.html`](src/Index.html) vào.
-3. Bấm 💾 **Lưu**. Chọn hàm `getLicenseStatus` trên thanh công cụ rồi bấm **Chạy** để cấp quyền: *Xem xét quyền → chọn tài khoản → Nâng cao → Đi tới… → Cho phép*.
-4. **Triển khai → Tùy chọn triển khai mới → loại: Ứng dụng web**:
-   - *Thực thi với tư cách*: **Tôi**
-   - *Người có quyền truy cập*: **Chỉ mình tôi** (hoặc *Bất kỳ ai có tài khoản Google* nếu muốn nhân viên dùng chung)
-   - Bấm **Triển khai** và mở **URL ứng dụng web** (lưu lại hoặc ghim lên màn hình điện thoại).
+   - Bấm **+** cạnh chữ **Tệp** (*Files*) → **HTML**, đặt tên là `Index` (đúng chữ hoa I, không gõ `.html`), rồi dán nội dung [`src/Index.html`](src/Index.html) vào.
+   - Bấm biểu tượng ⚙️ **Cài đặt dự án** (*Project Settings*) ở cột trái → tích **Hiển thị tệp kê khai "appsscript.json" trong trình chỉnh sửa**. Quay lại **Trình biên tập** (*Editor*, biểu tượng `< >`), mở `appsscript.json`, dán nội dung [`src/appsscript.json`](src/appsscript.json) (đặt múi giờ Việt Nam để tính đúng ngày hết hạn).
+3. Bấm 💾 **Lưu dự án** (*Save project*, Ctrl+S). Ở ô chọn hàm trên thanh công cụ chọn `getLicenseStatus` rồi bấm **▷ Chạy** (*Run*) để cấp quyền: **Xem lại quyền** (*Review permissions*) → chọn tài khoản → **Nâng cao** (*Advanced*) → **Đi tới Quản lý bán hàng (không an toàn)** → **Cho phép** (*Allow*; nếu có ô *Chọn tất cả* thì tích rồi bấm **Tiếp tục**). Xem **Nhật ký thực thi** (*Execution log*) không báo lỗi là được.
+4. Bấm nút xanh **Triển khai** (*Deploy*) góc trên bên phải → **Triển khai mới** (*New deployment*) → bấm ⚙️ cạnh **Chọn loại** (*Select type*) → **Ứng dụng web** (*Web app*):
+   - *Thực thi dưới dạng* (*Execute as*): **Tôi** (email của bạn)
+   - *Người có quyền truy cập* (*Who has access*): **Chỉ mình tôi** (hoặc **Bất kỳ ai có Tài khoản Google** nếu muốn nhân viên dùng chung)
+   - Bấm **Triển khai** và **Sao chép** **URL ứng dụng web** (*Web app URL*) (lưu lại hoặc ghim lên màn hình điện thoại).
 5. Quản trị thêm một dòng cho người dùng trong **file danh sách** (xem mục bên dưới): email Gmail và enddate. Cột link Google Sheet có thể **để trống**: app sẽ tự tạo file dữ liệu.
 6. Lần đầu mở app, màn hình **Nhập email đăng ký** hiện ra: nhập tên Gmail (phần trước `@gmail.com`) rồi bấm **Lưu & kiểm tra**. App mở Google Sheet được cấp cho email đó (hoặc tự tạo nếu chưa có link) và tạo các sheet cần thiết.
 
@@ -91,14 +94,14 @@ Giao diện tự chuyển sang dạng điện thoại: menu ở đáy màn hình
    - **iPhone (Safari)**: bấm nút **Chia sẻ** ⬆️ → **Thêm vào MH chính** → **Thêm**.
    - **Android (Chrome)**: bấm **⋮** → **Thêm vào màn hình chính** → **Thêm**.
 
-Biểu tượng **Bán hàng** sẽ nằm trên màn hình chính; bấm vào là mở app.
+Biểu tượng app sẽ nằm trên màn hình chính (lúc bấm **Thêm** có thể sửa tên, ví dụ *Bán hàng*); bấm vào là mở app.
 
 **Lưu ý:**
 - App cần có mạng, vì dữ liệu đọc/ghi trực tiếp trên Google Sheets.
 - Nếu điện thoại đăng nhập **nhiều tài khoản Google**, Apps Script hay báo lỗi *"Không thể mở tệp"*. Khi đó hãy mở link trong tab ẩn danh, hoặc chỉ giữ một tài khoản Google trong trình duyệt.
 - Muốn nhân viên dùng chung: lúc triển khai chọn *Người có quyền truy cập* là **Bất kỳ ai có tài khoản Google**. App vẫn chạy bằng quyền của bạn, nên chỉ cần bạn có quyền với file Sheet. Ai có link đều vào được app, nên chỉ gửi link cho người tin cậy.
 
-> Khi sửa code, vào **Triển khai → Quản lý triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai** để cập nhật, URL giữ nguyên.
+> Khi sửa code: dán code mới → **Lưu dự án** → **Triển khai → Quản lý các bản triển khai** (*Manage deployments*) → chọn bản đang dùng → ✏️ **Chỉnh sửa** → ô **Phiên bản** chọn **Phiên bản mới** (*New version*) → **Triển khai**. URL giữ nguyên. (Đừng dùng *Triển khai mới*: cách đó tạo URL khác.)
 ### Đẩy code bằng clasp (tùy chọn, cho lập trình viên)
 
 ```powershell
