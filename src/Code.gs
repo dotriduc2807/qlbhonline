@@ -77,6 +77,12 @@ const LICENSE_TAG = '[LICENSE] ';        // tiền tố lỗi để giao diện 
 const LICENSE_CACHE_SECONDS = 600;       // đọc lại file danh sách tối đa 10 phút/lần
 const LICENSE_WARN_DAYS = 7;             // nhắc gia hạn khi còn <= 7 ngày
 const EMAIL_DOMAIN = '@gmail.com';
+/**
+ * Bản web (GitHub Pages, web/web-shim.js): code này chạy trong trình duyệt, đọc ghi Google Sheets qua API.
+ * Email = tài khoản Google đang đăng nhập; file dữ liệu luôn là file app tự tạo trên Drive của người đó
+ * (không dùng cột link của file danh sách, không ghi gì vào file danh sách).
+ */
+const WEB_MODE = typeof window !== 'undefined' && !!window.QLBH_WEB;
 
 let licenseMemo_ = null; // kết quả kiểm tra trong một lần gọi server
 let ssMemo_ = null;      // file dữ liệu đã mở trong một lần gọi server
@@ -164,10 +170,13 @@ function lookupLicense_(email) {
 function licenseStatus_(force) {
   if (licenseMemo_ && !force) return licenseMemo_;
   const props = PropertiesService.getScriptProperties();
-  const email = normEmail_(props.getProperty('LICENSE_EMAIL'));
+  const email = normEmail_(WEB_MODE ? Session.getActiveUser().getEmail() : props.getProperty('LICENSE_EMAIL'));
   const st = { ok: false, kind: 'error', email: email, endDate: '', daysLeft: null, dataFileId: '', reason: '', warn: false };
   const done = function (kind, reason) { st.kind = kind; st.reason = reason || ''; return (licenseMemo_ = st); };
-  if (!email) return done('noemail', 'Nhập email @gmail.com đã đăng ký để bắt đầu sử dụng app.');
+  if (!email) {
+    return done('noemail', WEB_MODE ? 'Đăng nhập bằng tài khoản Google đã đăng ký để bắt đầu sử dụng app.'
+      : 'Nhập email @gmail.com đã đăng ký để bắt đầu sử dụng app.');
+  }
 
   const cache = CacheService.getScriptCache();
   const cacheKey = 'lic2:' + email;
@@ -184,7 +193,8 @@ function licenseStatus_(force) {
         info = last.info;
       } else {
         return done('error', 'Không đọc được danh sách đăng ký: ' + String(e.message).replace(/\.?\s*$/, '.') +
-          ' Tài khoản triển khai app cần có quyền xem file danh sách.');
+          (WEB_MODE ? ' Kiểm tra kết nối mạng; file danh sách phải để chế độ "Bất kỳ ai có đường liên kết đều xem được".'
+            : ' Tài khoản triển khai app cần có quyền xem file danh sách.'));
       }
     }
   }
@@ -195,14 +205,14 @@ function licenseStatus_(force) {
   st.daysLeft = Math.round((Date.UTC.apply(null, ymdParts_(info.end)) - Date.UTC.apply(null, ymdParts_(today))) / 86400000);
   if (today > info.end) return done('expired', 'App đã hết hạn sử dụng từ ngày ' + viDate_(info.end) + '. Vui lòng liên hệ để gia hạn.');
 
-  if (info.link) {
+  if (info.link && !WEB_MODE) {
     st.dataFileId = sheetIdOf_(info.link);
     if (!st.dataFileId) return done('nodata', 'Link Google Sheet dữ liệu của email ' + email + ' trong danh sách không hợp lệ.');
   } else {
     // Chưa được cấp link: dùng file app đã tự tạo cho email này (trống = sẽ tạo ở lần mở dữ liệu đầu tiên)
     st.dataFileId = props.getProperty('DATA_AUTO:' + email) || '';
     st.autoData = true;
-    st.linkAt = info.at || null;
+    st.linkAt = WEB_MODE ? null : info.at || null;
   }
   st.ok = true;
   st.warn = st.daysLeft <= LICENSE_WARN_DAYS;
@@ -224,6 +234,7 @@ function getLicenseStatus(force) {
 
 /** API: lưu email @gmail.com rồi kiểm tra ngay. Không bị chặn khi app đang khóa. */
 function setLicenseEmail(email) {
+  if (WEB_MODE) throw new Error('Bản web dùng email của tài khoản Google đang đăng nhập.');
   email = gmail_(email);
   PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', email);
   licenseMemo_ = null; ssMemo_ = null;
@@ -300,7 +311,7 @@ function trySS_() {
     ss = SpreadsheetApp.openById(lic.dataFileId);
   } catch (e) {
     throw new Error(LICENSE_TAG + 'Không mở được Google Sheet dữ liệu của email ' + lic.email +
-      '. Tài khoản triển khai app cần có quyền sửa file này.');
+      (WEB_MODE ? '. Tải lại trang để thử lại.' : '. Tài khoản triển khai app cần có quyền sửa file này.'));
   }
   // File mới (lần đầu dùng, hoặc link trong danh sách vừa đổi): kiểm tra cấu trúc rồi tạo các sheet còn thiếu
   const props = PropertiesService.getScriptProperties();
