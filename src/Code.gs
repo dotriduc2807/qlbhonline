@@ -8,13 +8,13 @@
  */
 const SHEETS = {
   SanPham:    ['MaSP', 'TenSP', 'DanhMuc', 'DonVi', 'GiaNhap', 'GiaBan', 'TonKho', 'GhiChu', 'NgayTao',
-               'TonToiThieu'],
+               'TonToiThieu', 'HanSuDung'],
   KhachHang:  ['MaKH', 'TenKH', 'SDT', 'DiaChi', 'Email', 'GhiChu', 'NgayTao'],
   DonHang:    ['MaDH', 'NgayDat', 'MaKH', 'TenKH', 'SDT', 'DiaChi', 'KenhBan', 'TamTinh', 'GiamGia',
                'PhiShip', 'TongTien', 'ThanhToan', 'TrangThai', 'GhiChu', 'DaThu'],
   ChiTietDH:  ['MaDH', 'MaSP', 'TenSP', 'SoLuong', 'DonGia', 'ThanhTien'],
   NhapKho:    ['MaPN', 'NgayNhap', 'MaSP', 'TenSP', 'SoLuong', 'GiaNhap', 'ThanhTien', 'NhaCungCap', 'GhiChu',
-               'MaNCC', 'DaTra'],
+               'MaNCC', 'DaTra', 'HanSuDung'],
   NhaCungCap: ['MaNCC', 'TenNCC', 'SDT', 'DiaChi', 'GhiChu', 'NgayTao'],
   PhieuThu:   ['MaPT', 'NgayThu', 'MaKH', 'TenKH', 'MaDH', 'SoTien', 'HinhThuc', 'GhiChu'],
   PhieuChi:   ['MaPC', 'NgayChi', 'MaNCC', 'TenNCC', 'MaPN', 'SoTien', 'HinhThuc', 'GhiChu'],
@@ -26,8 +26,11 @@ const CANCELLED = 'Đã hủy';
 const PAY_STATUS = ['Chưa thanh toán', 'Thanh toán một phần', 'Đã thanh toán'];
 const PAY_METHODS = ['Tiền mặt', 'Chuyển khoản', 'COD', 'Khác'];
 const CHANNELS = ['Facebook', 'Zalo', 'Shopee', 'TikTok Shop', 'Lazada', 'Website', 'Tại cửa hàng', 'Khác'];
-const SETTINGS_DEFAULT = { lowStockDefault: 5 };
-const SETTINGS_DESC = { lowStockDefault: 'Mức tồn kho tối thiểu mặc định: tồn kho bằng hoặc thấp hơn mức này sẽ được cảnh báo nhập hàng' };
+const SETTINGS_DEFAULT = { lowStockDefault: 5, expiryWarnDays: 30 };
+const SETTINGS_DESC = {
+  lowStockDefault: 'Mức tồn kho tối thiểu mặc định: tồn kho bằng hoặc thấp hơn mức này sẽ được cảnh báo nhập hàng',
+  expiryWarnDays: 'Số ngày cảnh báo hết hạn: lô hàng còn hạn ít hơn hoặc bằng số ngày này sẽ được cảnh báo',
+};
 
 /* ======================= Web app & menu ======================= */
 
@@ -130,7 +133,7 @@ function readTable_(name) {
   return out;
 }
 
-const DATE_FIELDS = { NgayTao: 1, NgayDat: 1, NgayNhap: 1, NgayThu: 1, NgayChi: 1 };
+const DATE_FIELDS = { NgayTao: 1, NgayDat: 1, NgayNhap: 1, NgayThu: 1, NgayChi: 1, HanSuDung: 1 };
 
 function rowOf_(name, obj) {
   return SHEETS[name].map(function (h) {
@@ -140,6 +143,22 @@ function rowOf_(name, obj) {
     if (DATE_FIELDS[h] && typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) return new Date(v);
     return v;
   });
+}
+
+/**
+ * Ngày (không có giờ) từ client: '' -> '', 'YYYY-MM-DD' -> Date 00:00 giờ địa phương,
+ * chuỗi ISO hoặc Date giữ nguyên. Sai định dạng thì báo lỗi.
+ */
+function parseDay_(v, label) {
+  if (v === undefined || v === null || v === '') return '';
+  if (v instanceof Date) return v;
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (/^\d{4}-\d\d-\d\dT/.test(s) && !isNaN(new Date(s))) return new Date(s);
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  throw new Error((label || 'Ngày') + ' không hợp lệ: ' + s);
 }
 
 function writeRow_(name, rowNum, obj) {
@@ -203,7 +222,8 @@ function withLock_(fn) {
 
 function clean_(obj) {
   const o = {};
-  Object.keys(obj).forEach(function (k) { if (k !== '_row') o[k] = obj[k]; });
+  // Date -> chuỗi ISO: google.script.run không trả được object Date về trình duyệt
+  Object.keys(obj).forEach(function (k) { if (k !== '_row') o[k] = toClient_(obj[k]); });
   return o;
 }
 
@@ -380,9 +400,19 @@ function saveProduct(p) {
       GhiChu: str_(p.GhiChu),
       // Để trống = dùng mức cảnh báo mặc định trong Cài đặt
       TonToiThieu: str_(p.TonToiThieu) === '' ? '' : Math.max(0, num_(p.TonToiThieu)),
+      // Hạn sử dụng của hàng tồn không đến từ phiếu nhập (tồn đầu kỳ)
+      HanSuDung: parseDay_(p.HanSuDung, 'Hạn sử dụng'),
     };
+    if (data.TonKho < 0) throw new Error('Tồn kho không được âm.');
     const existing = p.MaSP ? findBy_(rows, 'MaSP', p.MaSP) : null;
     if (existing) {
+      // Không ghi đè tồn kho bằng số cũ trên form: chỉ cộng/trừ phần người dùng sửa
+      // (TonKhoGoc = tồn kho lúc mở form), để giữ các thay đổi do đơn hàng/hủy đơn/nhập kho
+      // xảy ra trong lúc form đang mở.
+      if (p.TonKhoGoc !== undefined && str_(p.TonKhoGoc) !== '') {
+        data.TonKho = num_(existing.TonKho) + (num_(p.TonKho) - num_(p.TonKhoGoc));
+        if (data.TonKho < 0) throw new Error('Tồn kho sau khi sửa bị âm (' + data.TonKho + '): tồn kho vừa thay đổi, hãy mở lại form.');
+      }
       const merged = Object.assign({}, existing, data);
       writeRow_('SanPham', existing._row, merged);
       return clean_(merged);
@@ -391,8 +421,7 @@ function saveProduct(p) {
     if (findBy_(rows, 'MaSP', code)) throw new Error('Mã sản phẩm ' + code + ' đã tồn tại.');
     const created = Object.assign({ MaSP: code, NgayTao: new Date() }, data);
     appendRows_('SanPham', [created]);
-    created.NgayTao = toClient_(created.NgayTao);
-    return created;
+    return clean_(created);
   });
 }
 
@@ -400,6 +429,17 @@ function deleteProduct(maSP) {
   return withLock_(function () {
     const row = findBy_(readTable_('SanPham'), 'MaSP', maSP);
     if (!row) throw new Error('Không tìm thấy sản phẩm ' + maSP);
+    // Đơn chưa xong vẫn có thể bị hủy -> phải còn sản phẩm để hoàn kho
+    const open = {};
+    readTable_('DonHang').forEach(function (o) {
+      if (['Mới', 'Đang xử lý', 'Đang giao'].indexOf(o.TrangThai) >= 0) open[o.MaDH] = true;
+    });
+    const busy = readTable_('ChiTietDH').filter(function (i) { return String(i.MaSP) === String(maSP) && open[i.MaDH]; })
+      .map(function (i) { return i.MaDH; });
+    if (busy.length) {
+      throw new Error('Sản phẩm đang có trong đơn chưa hoàn thành (' + busy.slice(0, 5).join(', ') +
+        (busy.length > 5 ? '…' : '') + '). Hãy hoàn thành hoặc hủy các đơn này trước khi xóa.');
+    }
     sheet_('SanPham').deleteRow(row._row);
     return true;
   });
@@ -652,13 +692,31 @@ function createOrder(order) {
   });
 }
 
+/**
+ * Cộng (sign = 1) / trừ (sign = -1) tồn kho. Ghi cả cột TonKho trong MỘT lần ghi,
+ * để không bao giờ có chuyện chỉ một phần sản phẩm được cập nhật.
+ * Trả về tên các mã sản phẩm không còn trong sheet (không cập nhật được).
+ */
 function adjustStock_(products, qtyByCode, sign) {
+  const missing = [];
+  let changed = false;
   Object.keys(qtyByCode).forEach(function (ma) {
     const p = findBy_(products, 'MaSP', ma);
-    if (!p) return; // sản phẩm đã bị xóa
+    if (!p) { missing.push(ma); return; }
     p.TonKho = num_(p.TonKho) + sign * qtyByCode[ma];
-    sheet_('SanPham').getRange(p._row, SHEETS.SanPham.indexOf('TonKho') + 1).setValue(p.TonKho);
+    changed = true;
   });
+  if (changed) {
+    const sh = sheet_('SanPham');
+    const col = SHEETS.SanPham.indexOf('TonKho') + 1;
+    const last = sh.getLastRow();
+    if (last >= 2) {
+      const values = sh.getRange(2, col, last - 1, 1).getValues();
+      products.forEach(function (p) { values[p._row - 2][0] = p.TonKho; });
+      sh.getRange(2, col, last - 1, 1).setValues(values);
+    }
+  }
+  return missing;
 }
 
 function getOrderItems(maDH) {
@@ -681,27 +739,40 @@ function updateOrder(maDH, changes) {
 
     const wasCancelled = order.TrangThai === CANCELLED;
     const isCancelled = newStatus === CANCELLED;
+    let restocked = [], missing = [];
     if (wasCancelled !== isCancelled) {
       const products = readTable_('SanPham');
-      const qty = {};
-      getOrderItems(maDH).forEach(function (i) { qty[i.MaSP] = (qty[i.MaSP] || 0) + num_(i.SoLuong); });
+      const items = getOrderItems(maDH);
+      const qty = {}, names = {};
+      items.forEach(function (i) {
+        qty[i.MaSP] = (qty[i.MaSP] || 0) + num_(i.SoLuong);
+        names[i.MaSP] = i.TenSP;
+      });
       if (!isCancelled) {
-        // Khôi phục đơn đã hủy -> phải đủ hàng
+        // Khôi phục đơn đã hủy -> sản phẩm phải còn và đủ hàng
         Object.keys(qty).forEach(function (ma) {
           const p = findBy_(products, 'MaSP', ma);
-          if (p && num_(p.TonKho) < qty[ma]) {
-            throw new Error('Không đủ tồn kho "' + p.TenSP + '" để khôi phục đơn.');
+          if (!p) throw new Error('Sản phẩm "' + names[ma] + '" (' + ma + ') đã bị xóa, không thể khôi phục đơn.');
+          if (num_(p.TonKho) < qty[ma]) {
+            throw new Error('Không đủ tồn kho "' + p.TenSP + '" để khôi phục đơn (còn ' + num_(p.TonKho) + ', cần ' + qty[ma] + ').');
           }
         });
       }
-      adjustStock_(products, qty, isCancelled ? 1 : -1);
+      // Ghi tồn kho trước, trạng thái đơn sau: nếu ghi tồn kho lỗi thì đơn vẫn giữ trạng thái cũ
+      missing = adjustStock_(products, qty, isCancelled ? 1 : -1).map(function (ma) { return names[ma] + ' (' + ma + ')'; });
+      restocked = Object.keys(qty).filter(function (ma) { return findBy_(products, 'MaSP', ma); })
+        .map(function (ma) { return { MaSP: ma, TenSP: names[ma], SoLuong: qty[ma] * (isCancelled ? 1 : -1) }; });
     }
 
     order.TrangThai = newStatus;
     if (changes.GhiChu !== undefined) order.GhiChu = str_(changes.GhiChu);
     writeRow_('DonHang', order._row, order);
-    // Hủy đơn khách đã trả tiền -> nhắc hoàn tiền cho khách
-    return Object.assign(orderOut_(order), { refund: isCancelled && !wasCancelled ? paidOf_(order) : 0 });
+    return Object.assign(orderOut_(order), {
+      // Hủy đơn khách đã trả tiền -> nhắc hoàn tiền cho khách
+      refund: isCancelled && !wasCancelled ? paidOf_(order) : 0,
+      restocked: restocked,  // số lượng đã hoàn (+) / trừ lại (-) vào kho
+      missing: missing,      // sản phẩm đã bị xóa nên không hoàn được kho
+    });
   });
 }
 
@@ -725,6 +796,7 @@ function importStock(e) {
     const paid = str_(e.DaTra) === '' ? total : num_(e.DaTra);
     if (paid < 0) throw new Error('Số tiền trả không được âm.');
     if (paid > total) throw new Error('Số tiền trả (' + money_(paid) + ') lớn hơn tiền hàng (' + money_(total) + ').');
+    const hsd = parseDay_(e.HanSuDung, 'Hạn sử dụng');
 
     const suppliers = readTable_('NhaCungCap');
     let sup = e.MaNCC ? findBy_(suppliers, 'MaNCC', e.MaNCC) : null;
@@ -746,6 +818,7 @@ function importStock(e) {
       GhiChu: str_(e.GhiChu),
       MaNCC: sup ? sup.MaNCC : '',
       DaTra: paid,
+      HanSuDung: hsd,
     };
     appendRows_('NhapKho', [entry]);
     let payout = null;
@@ -764,7 +837,20 @@ function importStock(e) {
     writeRow_('SanPham', p._row, p);
 
     entry.NgayNhap = toClient_(entry.NgayNhap);
+    entry.HanSuDung = toClient_(entry.HanSuDung);
     return { entry: importOut_(entry), product: clean_(p), supplier: createdSupplier, payout: payout };
+  });
+}
+
+/** Sửa hạn sử dụng của một phiếu nhập (để trống = lô không có hạn). */
+function updateImportExpiry(maPN, hanSuDung) {
+  return withLock_(function () {
+    const e = findBy_(readTable_('NhapKho'), 'MaPN', maPN);
+    if (!e) throw new Error('Không tìm thấy phiếu nhập ' + maPN);
+    e.HanSuDung = parseDay_(hanSuDung, 'Hạn sử dụng');
+    writeRow_('NhapKho', e._row, e);
+    e.HanSuDung = toClient_(e.HanSuDung);
+    return importOut_(e);
   });
 }
 

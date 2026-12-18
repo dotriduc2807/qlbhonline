@@ -178,6 +178,14 @@
     importStock({ MaSP: 'SP0001', SoLuong: 20, GiaNhap: 62000, NhaCungCap: 'Xưởng may Tân Bình' });
     importStock({ MaSP: 'SP0002', SoLuong: 10, GiaNhap: 138000, NhaCungCap: 'Xưởng may Tân Bình', DaTra: 500000, HinhThuc: 'Chuyển khoản' });
     importStock({ MaSP: 'SP0006', SoLuong: 30, GiaNhap: 33000, NhaCungCap: 'Phụ kiện Chợ Lớn', DaTra: 0, GhiChu: 'Hẹn trả cuối tháng' });
+    // Hàng có hạn sử dụng: tồn đầu kỳ (hạn ghi ở sản phẩm) + lô nhập (hạn ghi ở phiếu nhập)
+    var day = function (n) { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+    var ymd = function (n) { var d = day(n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    saveProduct({ TenSP: 'Serum vitamin C 30ml', DanhMuc: 'Mỹ phẩm', DonVi: 'Chai', GiaNhap: 150000, GiaBan: 320000, TonKho: 6, HanSuDung: ymd(12) });
+    saveProduct({ TenSP: 'Trà sữa túi lọc (hộp)', DanhMuc: 'Thực phẩm', DonVi: 'Hộp', GiaNhap: 40000, GiaBan: 85000, TonKho: 4, HanSuDung: ymd(-3) });
+    saveProduct({ TenSP: 'Kem chống nắng SPF50', DanhMuc: 'Mỹ phẩm', DonVi: 'Tuýp', GiaNhap: 120000, GiaBan: 259000, TonKho: 0 });
+    importStock({ MaSP: 'SP0007', SoLuong: 12, GiaNhap: 150000, NhaCungCap: 'Phụ kiện Chợ Lớn', HanSuDung: ymd(200) });
+    importStock({ MaSP: 'SP0009', SoLuong: 15, GiaNhap: 120000, NhaCungCap: 'Phụ kiện Chợ Lớn', HanSuDung: ymd(25) });
     // Mức tồn riêng cho áo sơ mi (mặc định 5)
     var sm = findBy_(readTable_('SanPham'), 'MaSP', 'SP0002');
     saveProduct(Object.assign({}, sm, { TonToiThieu: 25 }));

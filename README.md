@@ -5,11 +5,14 @@ Web app quản lý bán hàng chạy trên **Google Apps Script**. Mọi dữ li
 ## Tính năng
 
 - **Tổng quan**: doanh thu hôm nay/tháng này, lợi nhuận gộp, tổng khách còn nợ, tổng nợ nhà cung cấp, biểu đồ doanh thu 14 ngày, sản phẩm bán chạy, đơn cần xử lý, banner **cảnh báo cần nhập hàng**.
-- **Đơn hàng**: tạo đơn nhiều sản phẩm, giảm giá, phí ship, kênh bán (Facebook, Shopee, TikTok…). Đổi trạng thái (Mới → Đang xử lý → Đang giao → Hoàn thành / Đã hủy), in phiếu giao hàng (ghi rõ số tiền cần thu). Hủy đơn thì hàng được cộng lại vào kho, khách đã trả tiền thì app nhắc số tiền cần hoàn.
+- **Đơn hàng**: tạo đơn nhiều sản phẩm, giảm giá, phí ship, kênh bán (Facebook, Shopee, TikTok…). Đổi trạng thái (Mới → Đang xử lý → Đang giao → Hoàn thành / Đã hủy) bằng một chạm: nút **→ trạng thái kế tiếp** ngay trên danh sách đơn và mục *Đơn hàng cần xử lý*, hoặc thanh nút trạng thái trong chi tiết đơn; in phiếu giao hàng (ghi rõ số tiền cần thu). Hủy đơn thì hàng được cộng lại vào kho, khách đã trả tiền thì app nhắc số tiền cần hoàn.
 - **Kiểm tra tồn kho khi tạo đơn**: mỗi dòng sản phẩm hiện số tồn; đặt quá tồn kho thì báo đỏ và không cho tạo đơn (cùng một sản phẩm trên nhiều dòng được cộng dồn). Server kiểm tra lại lần nữa khi lưu, nên 2 người bán cùng lúc cũng không bị âm kho. Đơn làm tồn kho chạm mức tối thiểu thì app cảnh báo nhập hàng ngay sau khi tạo.
 - **Công nợ khách hàng**: khi tạo đơn nhập số **khách trả trước** (bấm *Trả đủ*, hoặc để 0 nếu ghi nợ hết). Thu thêm trong chi tiết đơn, hoặc bấm **Thu nợ** ở danh sách khách: thu một lần cho nhiều đơn, tiền được trừ vào đơn cũ nhất trước. Mỗi lần thu tạo một phiếu thu (sheet `PhieuThu`). Lọc đơn/khách còn nợ; không xóa được khách còn nợ.
 - **Công nợ nhà cung cấp**: phiếu nhập ghi **trả ngay** bao nhiêu, phần còn lại ghi nợ nhà cung cấp. Tab *Nhập kho → Nhà cung cấp* hiện tổng nhập, đã trả, còn nợ; bấm **Trả nợ** để trả cho một phiếu hoặc trừ dần các phiếu cũ nhất. Mỗi lần trả tạo phiếu chi (sheet `PhieuChi`). Nhà cung cấp mới được tự thêm khi nhập hàng.
 - **Cảnh báo nhập hàng**: đặt **mức tồn tối thiểu mặc định** trong tab *Dữ liệu* (mặc định 5), hoặc mức riêng cho từng sản phẩm (ô *Tồn tối thiểu*). Tồn kho ≤ mức này thì sản phẩm hiện ở danh sách *Cần nhập hàng* trên Tổng quan và bộ lọc *Cần nhập hàng* ở tab Sản phẩm, bấm **Nhập** để mở sẵn phiếu nhập.
+- **Hủy đơn luôn hoàn kho**: hủy đơn cộng lại đúng số lượng từng sản phẩm (thông báo ghi rõ đã hoàn bao nhiêu), khôi phục đơn thì trừ lại và báo lỗi nếu không đủ hàng. Hủy lại đơn đã hủy không cộng thêm lần nữa. Tồn kho được ghi trong một lần ghi, trước khi đổi trạng thái đơn. Không xóa được sản phẩm đang nằm trong đơn chưa hoàn thành; nếu sản phẩm đã bị xóa thẳng trên Sheet, app báo rõ sản phẩm nào không hoàn được. Sửa sản phẩm chỉ cộng/trừ phần tồn kho bạn sửa, nên form mở lâu cũng không ghi đè số tồn mới.
+- **Cảnh báo hết hạn sử dụng**: mỗi phiếu nhập ghi **hạn sử dụng của lô** (sửa lại được bằng nút *Sửa HSD*); hàng tồn có sẵn không qua phiếu nhập thì ghi hạn ở sản phẩm (*Hạn sử dụng hàng tồn đầu kỳ*). Đặt **số ngày cảnh báo** trong tab *Dữ liệu* (mặc định 30). Lô còn hàng có hạn ≤ số ngày này hiện trong banner và danh sách *Sắp hết hạn sử dụng* trên Tổng quan (lô quá hạn tô đỏ), bộ lọc *Sắp hết hạn* và cột *Hạn dùng gần nhất* ở tab Sản phẩm, và được nhắc ngay trên dòng sản phẩm khi tạo đơn.
+  *Cách tính lô còn trong kho: giả định bán theo kiểu nhập trước xuất trước, nên tồn kho hiện tại thuộc về các phiếu nhập mới nhất; phần còn dư là tồn đầu kỳ. Lô không ghi hạn được bỏ qua.*
 - **Sản phẩm**: thêm, sửa, xóa, tìm kiếm (gõ không dấu cũng được).
 - **Khách hàng**: tự thêm khách khi tạo đơn (nhận diện theo SĐT), thống kê số đơn, tổng mua và số còn nợ của từng khách.
 - **Nhập kho**: phiếu nhập cộng vào tồn kho, cập nhật giá nhập và ghi công nợ nhà cung cấp.
@@ -21,22 +24,22 @@ Web app quản lý bán hàng chạy trên **Google Apps Script**. Mọi dữ li
 
 | Sheet | Cột |
 |---|---|
-| `SanPham` | MaSP, TenSP, DanhMuc, DonVi, GiaNhap, GiaBan, TonKho, GhiChu, NgayTao, TonToiThieu |
+| `SanPham` | MaSP, TenSP, DanhMuc, DonVi, GiaNhap, GiaBan, TonKho, GhiChu, NgayTao, TonToiThieu, HanSuDung |
 | `KhachHang` | MaKH, TenKH, SDT, DiaChi, Email, GhiChu, NgayTao |
 | `DonHang` | MaDH, NgayDat, MaKH, TenKH, SDT, DiaChi, KenhBan, TamTinh, GiamGia, PhiShip, TongTien, ThanhToan, TrangThai, GhiChu, DaThu |
 | `ChiTietDH` | MaDH, MaSP, TenSP, SoLuong, DonGia, ThanhTien |
-| `NhapKho` | MaPN, NgayNhap, MaSP, TenSP, SoLuong, GiaNhap, ThanhTien, NhaCungCap, GhiChu, MaNCC, DaTra |
+| `NhapKho` | MaPN, NgayNhap, MaSP, TenSP, SoLuong, GiaNhap, ThanhTien, NhaCungCap, GhiChu, MaNCC, DaTra, HanSuDung |
 | `NhaCungCap` | MaNCC, TenNCC, SDT, DiaChi, GhiChu, NgayTao |
 | `PhieuThu` | MaPT, NgayThu, MaKH, TenKH, MaDH, SoTien, HinhThuc, GhiChu |
 | `PhieuChi` | MaPC, NgayChi, MaNCC, TenNCC, MaPN, SoTien, HinhThuc, GhiChu |
-| `CaiDat` | Khoa, GiaTri, MoTa (hiện có `lowStockDefault` = mức tồn tối thiểu mặc định) |
+| `CaiDat` | Khoa, GiaTri, MoTa (`lowStockDefault` = mức tồn tối thiểu mặc định, `expiryWarnDays` = số ngày cảnh báo hết hạn) |
 
 - `ThanhToan` (Chưa thanh toán / Thanh toán một phần / Đã thanh toán) do app tự tính từ `DaThu` so với `TongTien`. Còn nợ = `TongTien − DaThu` (đơn đã hủy không tính nợ). Phiếu nhập: còn nợ = `ThanhTien − DaTra`.
 - `TonToiThieu` để trống = dùng mức mặc định trong `CaiDat`.
 
 Khi bạn chọn một Google Sheet, app **tự tạo** sheet nào còn thiếu (kèm dòng tiêu đề, cột SĐT để dạng văn bản). Không đổi tên sheet hay thứ tự cột, và **không thêm cột riêng vào các sheet của app** (app sẽ dùng cuối sheet để thêm cột mới khi nâng cấp).
 
-**Nâng cấp từ bản cũ**: file đang dùng được tự thêm các cột mới (`TonToiThieu`, `DaThu`, `MaNCC`, `DaTra`) và các sheet mới khi mở app; dữ liệu cũ giữ nguyên. Đơn cũ có `ThanhToan` khác *Chưa thanh toán* được coi là đã thu đủ; phiếu nhập cũ được coi là đã trả đủ.
+**Nâng cấp từ bản cũ**: file đang dùng được tự thêm các cột mới (`TonToiThieu`, `DaThu`, `MaNCC`, `DaTra`, `HanSuDung`) và các sheet mới khi mở app; dữ liệu cũ giữ nguyên. Đơn cũ có `ThanhToan` khác *Chưa thanh toán* được coi là đã thu đủ; phiếu nhập cũ được coi là đã trả đủ.
 
 **Google Sheet được chấp nhận khi**: mỗi sheet trong các sheet trên hoặc chưa có, hoặc trống, hoặc có dòng 1 đúng thứ tự cột như bảng trên (được phép thiếu các cột cuối, app sẽ tự thêm). Các sheet khác trong file được giữ nguyên. File sai cấu trúc sẽ bị từ chối (app báo rõ sheet/cột nào sai) và app giữ nguyên file đang dùng. File [`data/DB_QLBHONLINE.xlsx`](data/DB_QLBHONLINE.xlsx) là mẫu cấu trúc để tham khảo.
 

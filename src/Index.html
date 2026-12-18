@@ -121,7 +121,9 @@
   input.bad { border-color: var(--danger); background: #fef2f2; }
   .summary { margin: -4px 0 10px; }
   .summary:empty { display: none; }
-  #restockAlert .alert { margin-bottom: 14px; cursor: pointer; }
+  #restockAlert .alert, #expiryAlert .alert { margin-bottom: 14px; cursor: pointer; }
+  .alert.danger { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+  .warn-text { color: #b45309; font-weight: 600; }
   h4.sub { margin: 14px 0 4px; font-size: 14px; }
   .pay-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .pay-row input { flex: 1 1 140px; width: auto; }
@@ -130,6 +132,12 @@
   .seg button { border: 0; background: #fff; padding: 8px 12px; font: inherit; cursor: pointer; }
   .seg button.active { background: var(--primary); color: #fff; }
   td.actions { white-space: nowrap; }
+  /* Chuyển trạng thái đơn */
+  .st-cell { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  button.btn.next-st { padding: 2px 8px; font-size: 12px; color: var(--primary); border-color: #bfdbfe; background: #eff6ff; white-space: nowrap; }
+  button.btn.next-st:hover { background: #dbeafe; }
+  .status-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .status-bar .btn.current { background: var(--primary); color: #fff; border-color: var(--primary); opacity: 1; }
   .settings-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .settings-row input { width: 120px; margin: 0; }
 
@@ -220,6 +228,7 @@
   <!-- TỔNG QUAN -->
   <section id="tab-dashboard">
     <div class="toolbar"><h2>Tổng quan</h2><button class="btn" onclick="reload()">↻ Tải lại</button></div>
+    <div id="expiryAlert"></div>
     <div id="restockAlert"></div>
     <div class="stats" id="stats"></div>
     <div class="grid2">
@@ -228,6 +237,7 @@
       <div class="card"><h3>Đơn hàng cần xử lý</h3><div class="table-wrap" id="pendingOrders"></div></div>
       <div class="card"><h3>Cần nhập hàng <span class="muted" style="font-weight:400">(bấm để nhập)</span></h3><div class="table-wrap" id="lowStock"></div></div>
     </div>
+    <div class="card" style="margin-top:16px"><h3>Sắp hết hạn sử dụng <span class="muted" style="font-weight:400" id="expiryNote"></span></h3><div class="table-wrap" id="expiring"></div></div>
   </section>
 
   <!-- ĐƠN HÀNG -->
@@ -249,6 +259,7 @@
       <select id="productFilter" onchange="renderProducts()">
         <option value="">Tất cả sản phẩm</option>
         <option value="low">⚠ Cần nhập hàng</option>
+        <option value="exp">⏰ Sắp hết hạn</option>
       </select>
       <button class="btn primary" onclick="openProductForm()">+ Thêm sản phẩm</button>
     </div>
@@ -317,14 +328,18 @@
     </div>
 
     <div class="card pad" style="margin-top:16px">
-      <h4>📦 Cảnh báo nhập hàng</h4>
-      <p class="muted">Báo “cần nhập hàng” khi tồn kho của sản phẩm <b>nhỏ hơn hoặc bằng</b> mức này. Từng sản phẩm có thể đặt mức
-        riêng ở ô “Tồn tối thiểu” trong form sản phẩm.</p>
+      <h4>📦 Cảnh báo kho</h4>
+      <p class="muted"><b>Cần nhập hàng</b> khi tồn kho <b>nhỏ hơn hoặc bằng</b> mức tối thiểu (từng sản phẩm có thể đặt mức riêng ở ô
+        “Tồn tối thiểu”). <b>Sắp hết hạn</b> khi lô hàng còn trong kho có hạn sử dụng còn <b>ít hơn hoặc bằng</b> số ngày dưới đây.</p>
       <div class="settings-row">
         <label for="lowStockDefault" style="margin:0">Mức tồn tối thiểu mặc định</label>
         <input id="lowStockDefault" type="number" min="0">
-        <button class="btn primary" onclick="saveLowStock(this)">Lưu</button>
       </div>
+      <div class="settings-row" style="margin-top:10px">
+        <label for="expiryWarnDays" style="margin:0">Cảnh báo trước khi hết hạn (ngày)</label>
+        <input id="expiryWarnDays" type="number" min="0">
+      </div>
+      <button class="btn primary" style="margin-top:12px" onclick="saveWarnSettings(this)">Lưu cài đặt</button>
     </div>
 
     <div class="card pad muted" style="margin-top:16px">
@@ -351,7 +366,7 @@ function api(fn) {
   });
 }
 
-var S = { products: [], customers: [], orders: [], imports: [], suppliers: [], receipts: [], payouts: [], statuses: [], payStatuses: [], payMethods: [], channels: [], settings: { lowStockDefault: 5 }, report: null, orderProblems: [] };
+var S = { products: [], customers: [], orders: [], imports: [], suppliers: [], receipts: [], payouts: [], statuses: [], payStatuses: [], payMethods: [], channels: [], settings: { lowStockDefault: 5, expiryWarnDays: 30 }, report: null, orderProblems: [] };
 
 /* ================= Tiện ích ================= */
 var $ = function (id) { return document.getElementById(id); };
@@ -565,6 +580,7 @@ function renderDataFile() {
       '<a class="btn" href="' + esc(f.exportUrl) + '" target="_blank" rel="noopener">⬇ Tải về Excel</a></div>'
     : '<div class="alert"><b>Chưa có file dữ liệu.</b> Dán link một Google Sheet bên dưới để bắt đầu.</div>';
   if (document.activeElement !== $('lowStockDefault')) $('lowStockDefault').value = num(S.settings.lowStockDefault);
+  if (document.activeElement !== $('expiryWarnDays')) $('expiryWarnDays').value = num(S.settings.expiryWarnDays);
 }
 function confirmSwitch() {
   return !S.dataFile || confirm('Đổi file dữ liệu? App sẽ dùng file mới từ bây giờ. Dữ liệu trong file "' +
@@ -590,6 +606,57 @@ function minStock(p) {
   return (p.TonToiThieu === '' || p.TonToiThieu == null) ? num(S.settings.lowStockDefault) : num(p.TonToiThieu);
 }
 function needRestock(p) { return num(p.TonKho) <= minStock(p); }
+
+/* ----- Hạn sử dụng theo lô ----- */
+/** 'YYYY-MM-DD' cho ô nhập ngày (theo giờ máy). */
+function dateInput(iso) {
+  if (!iso) return '';
+  var d = new Date(iso); if (isNaN(d)) return '';
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+/** Số ngày còn lại tới hạn (0 = hết hạn hôm nay, âm = đã quá hạn). */
+function daysLeft(iso) {
+  var d = new Date(iso), t = new Date();
+  var a = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()), b = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+  return Math.round((a - b) / 86400000);
+}
+function expiryText(n) { return n < 0 ? 'Quá hạn ' + (-n) + ' ngày' : n === 0 ? 'Hết hạn hôm nay' : 'Còn ' + n + ' ngày'; }
+/**
+ * Các lô hàng còn trong kho của một sản phẩm. Giả định bán theo kiểu nhập trước xuất trước:
+ * tồn kho hiện tại thuộc về các phiếu nhập MỚI NHẤT; phần dư (nếu có) là tồn đầu kỳ,
+ * dùng hạn sử dụng ghi ở sản phẩm.
+ */
+function productLots(p) {
+  var left = num(p.TonKho), lots = [];
+  if (left <= 0) return lots;
+  S.imports.filter(function (e) { return e.MaSP === p.MaSP; })
+    .sort(function (a, b) { return new Date(b.NgayNhap) - new Date(a.NgayNhap); })
+    .forEach(function (e) {
+      if (left <= 0) return;
+      var q = Math.min(left, num(e.SoLuong)); left -= q;
+      lots.push({ MaSP: p.MaSP, TenSP: p.TenSP, SoLuong: q, HanSuDung: e.HanSuDung, MaPN: e.MaPN });
+    });
+  if (left > 0) lots.push({ MaSP: p.MaSP, TenSP: p.TenSP, SoLuong: left, HanSuDung: p.HanSuDung, MaPN: '' });
+  return lots.filter(function (l) { return l.HanSuDung; }).map(function (l) { l.days = daysLeft(l.HanSuDung); return l; });
+}
+/** Lô còn hàng sắp hết hạn (≤ số ngày cấu hình) hoặc đã quá hạn, hạn gần nhất trước. */
+function expiringLots(products) {
+  var warn = num(S.settings.expiryWarnDays), out = [];
+  (products || S.products).forEach(function (p) {
+    productLots(p).forEach(function (l) { if (l.days <= warn) out.push(l); });
+  });
+  return out.sort(function (a, b) { return a.days - b.days; });
+}
+/** Hạn gần nhất của hàng còn trong kho. */
+function nearestLot(p) {
+  return productLots(p).sort(function (a, b) { return a.days - b.days; })[0] || null;
+}
+function expiryCell(l) {
+  if (!l) return '<td></td>';
+  var warn = l.days <= num(S.settings.expiryWarnDays);
+  return '<td class="' + (l.days < 0 ? 'debt' : warn ? 'warn-text' : '') + '">' + fmtDate(l.HanSuDung) +
+    (warn ? '<br><small>' + (l.days < 0 ? '⛔ ' : '⏰ ') + expiryText(l.days) + '</small>' : '') + '</td>';
+}
 function restockList() {
   return S.products.filter(needRestock)
     .sort(function (a, b) { return (num(a.TonKho) - minStock(a)) - (num(b.TonKho) - minStock(b)); });
@@ -623,6 +690,20 @@ function renderDashboard() {
   var debtors = Object.keys(sumBy(S.orders.filter(function (o) { return num(o.ConNo) > 0; }), 'MaKH', function () { return 1; })).length;
   var supDebt = total(S.imports, function (e) { return num(e.ConNo); });
   var restock = restockList();
+
+  var exp = expiringLots(), expired = exp.filter(function (l) { return l.days < 0; });
+  var expProducts = Array.from(new Set(exp.map(function (l) { return l.TenSP; })));
+  $('expiryAlert').innerHTML = exp.length
+    ? '<div class="alert ' + (expired.length ? 'danger' : '') + ' clickable" onclick="showExpiring()">' + (expired.length ? '⛔' : '⏰') +
+      ' <b>' + expProducts.length + ' sản phẩm có hàng ' + (expired.length ? 'đã quá hạn / ' : '') + 'sắp hết hạn</b> (trong ' +
+      num(S.settings.expiryWarnDays) + ' ngày): ' + expProducts.slice(0, 4).map(esc).join(', ') + (expProducts.length > 4 ? '…' : '') +
+      ' <u>Xem</u></div>'
+    : '';
+  $('expiryNote').textContent = '(hạn còn ≤ ' + num(S.settings.expiryWarnDays) + ' ngày)';
+  $('expiring').innerHTML = table(['Sản phẩm', 'Lô', '#SL còn', 'Hạn dùng'], exp.slice(0, 10).map(function (l) {
+    return '<tr><td class="wrap">' + esc(l.TenSP) + '</td><td>' + esc(l.MaPN || 'Tồn đầu kỳ') + '</td><td class="num">' + l.SoLuong + '</td>' +
+      expiryCell(l) + '</tr>';
+  }), 'Không có hàng sắp hết hạn 🎉', true);
 
   $('restockAlert').innerHTML = restock.length
     ? '<div class="alert clickable" onclick="showRestock()">⚠ <b>' + restock.length + ' sản phẩm cần nhập hàng:</b> ' +
@@ -661,7 +742,7 @@ function renderDashboard() {
 
   $('pendingOrders').innerHTML = table(['Đơn / Khách', 'Trạng thái', '#Tổng'], pending.slice().reverse().slice(0, 8).map(function (o) {
     return '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td class="wrap">' + esc(o.MaDH) +
-      '<br><span class="muted">' + esc(o.TenKH) + '</span></td><td>' + badge(o.TrangThai) + '</td><td class="num">' + money(o.TongTien) + '</td></tr>';
+      '<br><span class="muted">' + esc(o.TenKH) + '</span></td><td><span class="st-cell">' + badge(o.TrangThai) + nextStatusBtn(o) + '</span></td><td class="num">' + money(o.TongTien) + '</td></tr>';
   }), 'Không có đơn cần xử lý 🎉', true);
 
   $('lowStock').innerHTML = table(['Sản phẩm', '#Tồn', '#Tối thiểu'], restock.slice(0, 8).map(function (p) {
@@ -670,21 +751,26 @@ function renderDashboard() {
   }), 'Tồn kho ổn định 🎉', true);
 }
 function showRestock() { $('productFilter').value = 'low'; showTab('products'); }
+function showExpiring() { $('productFilter').value = 'exp'; showTab('products'); }
 
 /* ================= Sản phẩm ================= */
 function renderProducts() {
-  var q = $('productSearch').value, onlyLow = $('productFilter').value === 'low';
-  var rows = S.products.filter(function (p) { return (!onlyLow || needRestock(p)) && match(q, [p.MaSP, p.TenSP, p.DanhMuc]); });
-  $('productsTable').innerHTML = table(['Mã', 'Tên sản phẩm', 'Danh mục', 'ĐVT', '#Giá nhập', '#Giá bán', '#Tồn kho', '#Tối thiểu', ''], rows.map(function (p) {
+  var q = $('productSearch').value, filter = $('productFilter').value;
+  var expSet = {}; expiringLots().forEach(function (l) { expSet[l.MaSP] = true; });
+  var rows = S.products.filter(function (p) {
+    return (filter !== 'low' || needRestock(p)) && (filter !== 'exp' || expSet[p.MaSP]) && match(q, [p.MaSP, p.TenSP, p.DanhMuc]);
+  });
+  $('productsTable').innerHTML = table(['Mã', 'Tên sản phẩm', 'Danh mục', 'ĐVT', '#Giá nhập', '#Giá bán', '#Tồn kho', '#Tối thiểu', 'Hạn dùng gần nhất', ''], rows.map(function (p) {
     var low = needRestock(p), dflt = p.TonToiThieu === '' || p.TonToiThieu == null;
     return '<tr><td>' + esc(p.MaSP) + '</td><td class="wrap">' + esc(p.TenSP) + '</td><td>' + esc(p.DanhMuc) + '</td><td>' + esc(p.DonVi) +
       '</td><td class="num">' + money(p.GiaNhap) + '</td><td class="num">' + money(p.GiaBan) +
       '</td><td class="num' + (low ? ' low' : '') + '">' + (low ? '⚠ ' : '') + num(p.TonKho) +
       '</td><td class="num">' + minStock(p) + (dflt ? ' <span class="muted">(mặc định)</span>' : '') +
-      '</td><td class="num actions"><button class="btn sm" onclick="openImportForm(\'' + esc(p.MaSP) + '\')">Nhập</button> ' +
+      '</td>' + expiryCell(nearestLot(p)) + '<td class="num actions"><button class="btn sm" onclick="openImportForm(\'' + esc(p.MaSP) + '\')">Nhập</button> ' +
       '<button class="btn sm" onclick="openProductForm(\'' + esc(p.MaSP) + '\')">Sửa</button> ' +
       '<button class="btn sm danger" onclick="removeProduct(\'' + esc(p.MaSP) + '\')">Xóa</button></td></tr>';
-  }), onlyLow ? 'Không có sản phẩm nào cần nhập hàng 🎉' : 'Chưa có sản phẩm. Bấm “+ Thêm sản phẩm”.');
+  }), filter === 'low' ? 'Không có sản phẩm nào cần nhập hàng 🎉' : filter === 'exp' ? 'Không có sản phẩm nào sắp hết hạn 🎉' :
+    'Chưa có sản phẩm. Bấm “+ Thêm sản phẩm”.');
 }
 function openProductForm(ma) {
   var p = ma ? product(ma) : {};
@@ -697,9 +783,12 @@ function openProductForm(ma) {
     '<div class="full"><label>Danh mục</label><input name="DanhMuc" list="cats" value="' + esc(p.DanhMuc) + '"><datalist id="cats">' + options(categories) + '</datalist></div>' +
     '<div><label>Giá nhập</label><input name="GiaNhap" type="number" min="0" value="' + esc(p.GiaNhap || 0) + '"></div>' +
     '<div><label>Giá bán</label><input name="GiaBan" type="number" min="0" value="' + esc(p.GiaBan || 0) + '"></div>' +
-    '<div><label>Tồn kho</label><input name="TonKho" type="number" min="0" value="' + esc(p.TonKho || 0) + '"></div>' +
+    '<div><label>Tồn kho</label><input name="TonKho" type="number" min="0" value="' + esc(p.TonKho || 0) + '">' +
+    (ma ? '<input type="hidden" name="TonKhoGoc" value="' + esc(num(p.TonKho)) + '">' : '') + '</div>' +
     '<div><label>Tồn tối thiểu (cảnh báo nhập hàng)</label><input name="TonToiThieu" type="number" min="0" value="' + esc(p.TonToiThieu) +
     '" placeholder="Để trống = mặc định ' + num(S.settings.lowStockDefault) + '"></div>' +
+    '<div class="full"><label>Hạn sử dụng hàng tồn đầu kỳ (hàng không qua phiếu nhập; để trống nếu không có hạn)</label>' +
+    '<input name="HanSuDung" type="date" value="' + dateInput(p.HanSuDung) + '"></div>' +
     '<div class="full"><label>Ghi chú</label><textarea name="GhiChu" rows="2">' + esc(p.GhiChu) + '</textarea></div></form>',
     '<button class="btn" onclick="closeModal()">Hủy</button><button class="btn primary" onclick="submitProduct(this,' + (ma ? 'true' : 'false') + ')">Lưu</button>'));
 }
@@ -811,8 +900,57 @@ function renderOrders() {
   $('ordersTable').innerHTML = table(['Mã đơn', 'Ngày', 'Khách hàng', 'SĐT', 'Kênh', '#Tổng tiền', 'Thanh toán', 'Trạng thái'], rows.map(function (o) {
     return '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + fmtDate(o.NgayDat, true) +
       '</td><td>' + esc(o.TenKH) + '</td><td>' + esc(o.SDT) + '</td><td>' + esc(o.KenhBan) + '</td><td class="num">' + money(o.TongTien) +
-      '</td><td class="wrap">' + payCell(o) + '</td><td>' + badge(o.TrangThai) + '</td></tr>';
+      '</td><td class="wrap">' + payCell(o) + '</td><td><span class="st-cell">' + badge(o.TrangThai) + nextStatusBtn(o) + '</span></td></tr>';
   }), S.orders.length ? 'Không có đơn phù hợp' : 'Chưa có đơn hàng. Bấm “+ Tạo đơn”.');
+}
+
+/* ----- Chuyển trạng thái đơn ----- */
+var STATUS_FLOW = ['Mới', 'Đang xử lý', 'Đang giao', 'Hoàn thành'];
+/** Trạng thái kế tiếp theo quy trình; đơn đã hoàn thành hoặc đã hủy thì không có. */
+function nextStatus(st) {
+  var i = STATUS_FLOW.indexOf(st);
+  return i >= 0 && i < STATUS_FLOW.length - 1 ? STATUS_FLOW[i + 1] : null;
+}
+function nextStatusBtn(o) {
+  var n = nextStatus(o.TrangThai);
+  return n ? '<button class="btn sm next-st" title="Chuyển sang ' + esc(n) + '" onclick="event.stopPropagation();setOrderStatus(\'' +
+    esc(o.MaDH) + '\',\'' + esc(n) + '\',this)">→ ' + esc(n) + '</button>' : '';
+}
+/** Thanh nút trạng thái trong chi tiết đơn: bấm là chuyển ngay. */
+function statusBar(o) {
+  return '<div class="status-bar">' + S.statuses.map(function (st) {
+    var cur = st === o.TrangThai;
+    return '<button type="button" class="btn sm' + (cur ? ' current' : '') + (st === 'Đã hủy' ? ' danger' : '') + '"' +
+      (cur ? ' disabled' : '') + ' onclick="setOrderStatus(\'' + esc(o.MaDH) + '\',\'' + esc(st) + '\',this,true)">' +
+      (cur ? '✓ ' : '') + esc(st) + '</button>';
+  }).join('') + '</div>';
+}
+/** Thông báo sau khi đổi trạng thái: số lượng hoàn/trừ kho, tiền cần hoàn, sản phẩm không hoàn được. */
+function statusToast(ma, st, r) {
+  var lines = ['Đơn ' + ma + ': ' + st];
+  if (r.restocked && r.restocked.length) {
+    lines.push((r.restocked[0].SoLuong > 0 ? '↩ Đã hoàn kho: ' : '↪ Đã trừ kho: ') +
+      r.restocked.map(function (x) { return Math.abs(x.SoLuong) + ' × ' + x.TenSP; }).join(', '));
+  }
+  if (r.missing && r.missing.length) lines.push('⚠ Không hoàn được kho (sản phẩm đã bị xóa): ' + r.missing.join(', '));
+  if (r.refund > 0) lines.push('💸 Nhớ hoàn ' + money(r.refund) + ' cho khách.');
+  toast(lines.join('\n'), (r.refund > 0 || (r.missing && r.missing.length)) ? 'warn' : false);
+}
+function setOrderStatus(ma, st, btn, inDetail) {
+  var o = S.orders.find(function (x) { return x.MaDH === ma; });
+  if (!o || o.TrangThai === st) return;
+  var wasCancelled = o.TrangThai === 'Đã hủy', isCancelled = st === 'Đã hủy';
+  if (isCancelled && !confirm('Hủy đơn ' + ma + '? Hàng sẽ được hoàn lại kho.' +
+      (num(o.DaThu) > 0 ? ' Khách đã trả ' + money(o.DaThu) + ', bạn cần hoàn tiền cho khách.' : ''))) return;
+  if (wasCancelled && !confirm('Khôi phục đơn ' + ma + ' sang "' + st + '"? Hàng sẽ bị trừ lại khỏi kho.')) return;
+  busy(btn, true);
+  api('updateOrder', ma, { TrangThai: st }).then(function (r) {
+    statusToast(ma, st, r);
+    if (wasCancelled !== isCancelled) return reload(); // tồn kho thay đổi -> tải lại toàn bộ
+    delete r.refund; delete r.restocked; delete r.missing; upsert(S.orders, 'MaDH', r); renderAll();
+  }).then(function () {
+    if (inDetail && $('overlay').classList.contains('open')) openOrderDetail(ma);
+  }).catch(function (e) { toast(e, true); busy(btn, false); });
 }
 
 function openOrderForm() {
@@ -902,6 +1040,13 @@ function calcOrder() {
     } else {
       hint.textContent = 'Kho còn ' + stock;
     }
+    // Nhắc bán lô sắp hết hạn trước
+    var exp = expiringLots([p]);
+    if (exp.length && after >= 0 && l.SoLuong > 0) {
+      hint.textContent += ' · ' + (exp[0].days < 0 ? '⛔ ' : '⏰ ') + exp.reduce(function (s, x) { return s + x.SoLuong; }, 0) +
+        ' sp ' + (exp[0].days < 0 ? 'đã quá hạn' : 'hạn ' + fmtDate(exp[0].HanSuDung));
+      if (hint.className === 'ln-hint') hint.className = 'ln-hint warn';
+    }
   });
   var f = $('f'), disc = num(f.GiamGia.value), ship = num(f.PhiShip.value);
   var tot = Math.max(0, sub - disc + ship), pre = num(f.TraTruoc.value);
@@ -963,15 +1108,15 @@ function openOrderDetail(ma) {
       '<div class="k">Khách hàng</div><div>' + esc(o.TenKH) + ' <span class="muted">(' + esc(o.MaKH) + ')</span></div>' +
       '<div class="k">SĐT</div><div>' + esc(o.SDT) + '</div><div class="k">Địa chỉ</div><div>' + esc(o.DiaChi) + '</div>' +
       '<div class="k">Kênh bán</div><div>' + esc(o.KenhBan) + '</div></div>' +
+      '<label>Trạng thái đơn (bấm để chuyển)</label>' + statusBar(o) +
       '<div class="card table-wrap">' + table(['Mã', 'Sản phẩm', '#SL', '#Đơn giá', '#Thành tiền'], rows) + '</div>' +
       '<div class="totals"><div><span>Tạm tính</span><span>' + money(o.TamTinh) + '</span></div>' +
       '<div><span>Giảm giá</span><span>−' + money(o.GiamGia) + '</span></div><div><span>Phí ship</span><span>' + money(o.PhiShip) + '</span></div>' +
       '<div class="grand"><span>Tổng cộng</span><span>' + money(o.TongTien) + '</span></div></div>' + payHtml +
       '<form id="f" class="form-grid" onsubmit="return false" style="margin-top:16px">' +
-      '<div><label>Trạng thái đơn</label><select name="TrangThai">' + options(S.statuses, o.TrangThai) + '</select></div>' +
-      '<div><label>Ghi chú</label><input name="GhiChu" value="' + esc(o.GhiChu) + '"></div></form>',
+      '<div class="full"><label>Ghi chú</label><input name="GhiChu" value="' + esc(o.GhiChu) + '"></div></form>',
       '<button class="btn" onclick="printOrder(\'' + esc(ma) + '\')">🖨 In phiếu</button><span style="flex:1"></span>' +
-      '<button class="btn" onclick="closeModal()">Đóng</button><button class="btn primary" onclick="submitOrderUpdate(this,\'' + esc(ma) + '\')">Cập nhật</button>');
+      '<button class="btn" onclick="closeModal()">Đóng</button><button class="btn primary" onclick="submitOrderUpdate(this,\'' + esc(ma) + '\')">Lưu ghi chú</button>');
     $('modal').dataset.items = JSON.stringify(items);
   }).catch(function (e) { toast(e, true); closeModal(); });
 }
@@ -985,16 +1130,11 @@ function collectOrder(btn, ma) {
     .catch(function (e) { toast(e, true); busy(btn, false); });
 }
 function submitOrderUpdate(btn, ma) {
-  var data = formData($('f'));
-  var o = S.orders.find(function (x) { return x.MaDH === ma; });
-  if (data.TrangThai === 'Đã hủy' && o.TrangThai !== 'Đã hủy' &&
-      !confirm('Hủy đơn ' + ma + '? Hàng sẽ được hoàn lại kho.' + (num(o.DaThu) > 0 ? ' Khách đã trả ' + money(o.DaThu) + ', bạn cần hoàn tiền cho khách.' : ''))) return;
+  // Chỉ lưu ghi chú; trạng thái đổi bằng thanh nút trạng thái (setOrderStatus)
   busy(btn, true);
-  api('updateOrder', ma, data).then(function (r) {
-    closeModal();
-    if (r.refund > 0) toast('Đã hủy đơn ' + ma + '. Nhớ hoàn ' + money(r.refund) + ' cho khách.', 'warn');
-    else toast('Đã cập nhật đơn ' + ma);
-    return reload();
+  api('updateOrder', ma, { GhiChu: formData($('f')).GhiChu }).then(function (r) {
+    delete r.refund; delete r.restocked; delete r.missing;
+    upsert(S.orders, 'MaDH', r); closeModal(); renderAll(); toast('Đã lưu ghi chú đơn ' + ma);
   }).catch(function (e) { toast(e, true); busy(btn, false); });
 }
 function printOrder(ma) {
@@ -1041,12 +1181,14 @@ function renderImports() {
       }), onlyDebt ? 'Không còn nợ nhà cung cấp nào 🎉' : 'Chưa có nhà cung cấp. Nhà cung cấp được tự thêm khi nhập hàng.');
     return;
   }
-  $('importsTable').innerHTML = table(['Mã phiếu', 'Ngày nhập', 'Sản phẩm', '#SL', '#Thành tiền', 'Nhà cung cấp', '#Còn nợ', ''],
+  $('importsTable').innerHTML = table(['Mã phiếu', 'Ngày nhập', 'Sản phẩm', '#SL', '#Thành tiền', 'Nhà cung cấp', '#Còn nợ', 'Hạn dùng', ''],
     S.imports.filter(function (e) { return !onlyDebt || num(e.ConNo) > 0; }).slice().reverse().map(function (e) {
       return '<tr><td>' + esc(e.MaPN) + '</td><td>' + fmtDate(e.NgayNhap, true) + '</td><td class="wrap">' + esc(e.MaSP + ' · ' + e.TenSP) +
         '</td><td class="num">' + num(e.SoLuong) + '</td><td class="num">' + money(e.ThanhTien) + '</td><td class="wrap">' + esc(e.NhaCungCap) + '</td>' +
-        debtCell(num(e.ConNo)) + '<td class="num actions">' + (num(e.ConNo) > 0 && e.MaNCC
-          ? '<button class="btn sm primary" onclick="openSupplierPay(\'' + esc(e.MaNCC) + '\',\'' + esc(e.MaPN) + '\')">Trả nợ</button>' : '') + '</td></tr>';
+        debtCell(num(e.ConNo)) + (e.HanSuDung ? expiryCell({ HanSuDung: e.HanSuDung, days: daysLeft(e.HanSuDung) }) : '<td></td>') +
+        '<td class="num actions">' + (num(e.ConNo) > 0 && e.MaNCC
+          ? '<button class="btn sm primary" onclick="openSupplierPay(\'' + esc(e.MaNCC) + '\',\'' + esc(e.MaPN) + '\')">Trả nợ</button> ' : '') +
+        '<button class="btn sm" onclick="openExpiryForm(\'' + esc(e.MaPN) + '\')">Sửa HSD</button></td></tr>';
     }), onlyDebt ? 'Không có phiếu nhập nào còn nợ 🎉' : 'Chưa có phiếu nhập kho.');
 }
 function openImportForm(maSP) {
@@ -1062,6 +1204,7 @@ function openImportForm(maSP) {
     }).join('') + '</select><div class="ln-hint" id="importHint"></div></div>' +
     '<div><label>Số lượng *</label><input name="SoLuong" type="number" min="1" value="1" oninput="calcImport()"></div>' +
     '<div><label>Giá nhập (₫)</label><input name="GiaNhap" type="number" min="0" value="' + num(p0.GiaNhap) + '" oninput="calcImport()"></div>' +
+    '<div class="full"><label>Hạn sử dụng của lô này (để trống nếu không có hạn)</label><input name="HanSuDung" type="date"></div>' +
     '<div class="full"><label>Nhà cung cấp (chọn hoặc nhập tên mới)</label><input name="NhaCungCap" list="sups" autocomplete="off"><datalist id="sups">' + supList + '</datalist></div>' +
     '<div><label>Trả ngay (₫) · <a href="#" onclick="setImportPaid(true);return false">Trả đủ</a> · <a href="#" onclick="setImportPaid(false);return false">Ghi nợ</a></label>' +
     '<input name="DaTra" type="number" min="0" oninput="this.dataset.touched=1;calcImport()"></div>' +
@@ -1102,6 +1245,20 @@ function submitImport(btn) {
     closeModal(); renderAll(); refreshReport();
     toast('Đã nhập ' + r.entry.SoLuong + ' × ' + r.entry.TenSP + (r.entry.ConNo > 0 ? ' · ghi nợ ' + money(r.entry.ConNo) : ''));
   }).catch(function (e) { toast(e, true); busy(btn, false); });
+}
+function openExpiryForm(maPN) {
+  var e = S.imports.find(function (x) { return x.MaPN === maPN; });
+  openModal(modalShell('Hạn sử dụng lô ' + esc(maPN),
+    '<p class="muted" style="margin-top:0">' + esc(e.TenSP) + ' · nhập ' + num(e.SoLuong) + ' ngày ' + fmtDate(e.NgayNhap) + '</p>' +
+    '<form id="f" onsubmit="return false"><label>Hạn sử dụng (để trống nếu không có hạn)</label>' +
+    '<input name="HanSuDung" type="date" value="' + dateInput(e.HanSuDung) + '"></form>',
+    '<button class="btn" onclick="closeModal()">Hủy</button><button class="btn primary" onclick="submitExpiry(this,\'' + esc(maPN) + '\')">Lưu</button>'));
+}
+function submitExpiry(btn, maPN) {
+  busy(btn, true);
+  api('updateImportExpiry', maPN, $('f').HanSuDung.value).then(function (e) {
+    upsert(S.imports, 'MaPN', e); closeModal(); renderAll(); toast('Đã lưu hạn sử dụng lô ' + maPN);
+  }).catch(function (err) { toast(err, true); busy(btn, false); });
 }
 function openSupplierForm(ma) {
   var s = ma ? S.suppliers.find(function (x) { return x.MaNCC === ma; }) : {};
@@ -1159,12 +1316,14 @@ function submitSupplierPay(btn) {
 }
 
 /* ================= Cài đặt cảnh báo tồn kho ================= */
-function saveLowStock(btn) {
-  var v = $('lowStockDefault').value;
-  if (v === '' || num(v) < 0) return toast('Nhập mức tồn tối thiểu (số ≥ 0)', true);
+function saveWarnSettings(btn) {
+  var low = $('lowStockDefault').value, days = $('expiryWarnDays').value;
+  if (low === '' || Number(low) < 0) return toast('Nhập mức tồn tối thiểu (số ≥ 0)', true);
+  if (days === '' || Number(days) < 0) return toast('Nhập số ngày cảnh báo hết hạn (số ≥ 0)', true);
   busy(btn, true);
-  api('saveSettings', { lowStockDefault: num(v) }).then(function (s) {
-    S.settings = s; renderAll(); toast('Đã lưu: cảnh báo khi tồn kho ≤ ' + s.lowStockDefault);
+  api('saveSettings', { lowStockDefault: num(low), expiryWarnDays: num(days) }).then(function (s) {
+    S.settings = s; renderAll();
+    toast('Đã lưu: cần nhập hàng khi tồn ≤ ' + s.lowStockDefault + ', cảnh báo hạn dùng trước ' + s.expiryWarnDays + ' ngày');
   }).catch(function (e) { toast(e, true); }).finally(function () { busy(btn, false); });
 }
 
