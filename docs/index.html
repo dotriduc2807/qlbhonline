@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bán hàng">
+<title>Quản lý bán hàng online</title>
+<style>
+  :root { --bg: #f5f6f8; --card: #fff; --text: #1f2937; --muted: #6b7280; --line: #e5e7eb; --primary: #2563eb; --primary-d: #1d4ed8; --danger: #dc2626; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+  header { background: #111827; color: #fff; display: flex; align-items: center; gap: 8px; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); flex-wrap: wrap; }
+  header b { font-size: 15px; margin-right: auto; }
+  header a, header button { color: #d1d5db; background: none; border: 1px solid #374151; border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; }
+  header a:hover, header button:hover { color: #fff; border-color: #6b7280; }
+  #frame { flex: 1; width: 100%; border: 0; background: #fff; }
+  .wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; max-width: 520px; width: 100%; box-shadow: 0 8px 30px rgba(0,0,0,.06); }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { margin: 8px 0; }
+  .muted { color: var(--muted); }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  input { width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; }
+  input:focus { outline: 2px solid #bfdbfe; border-color: var(--primary); }
+  .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; padding: 10px 16px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; color: var(--text); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; flex: 1; }
+  .btn.primary:hover { background: var(--primary-d); }
+  .err { color: var(--danger); margin-top: 8px; min-height: 1em; }
+  ol { padding-left: 20px; margin: 8px 0; }
+  .hint { font-size: 12.5px; }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<header id="bar" hidden>
+  <b>🛒 Quản lý bán hàng</b>
+  <a id="openTab" target="_blank" rel="noopener">↗ Mở tab mới</a>
+  <button onclick="changeUrl()">Đổi link app</button>
+  <a href="demo.html">Bản dùng thử</a>
+</header>
+
+<!-- Chưa có link app: hỏi người dùng -->
+<div class="wrap" id="setup" hidden>
+  <div class="card">
+    <h1>🛒 Quản lý bán hàng online</h1>
+    <p class="muted">Dữ liệu lưu trên Google Sheets của bạn. App chạy trên Google Apps Script, trang này chỉ mở app cho tiện.</p>
+    <label for="url">Link ứng dụng web (Apps Script)</label>
+    <input id="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"
+           onkeydown="if(event.key==='Enter')saveUrl()">
+    <div class="err" id="err"></div>
+    <div class="row">
+      <button class="btn primary" onclick="saveUrl()">Mở app</button>
+      <a class="btn" href="demo.html">Xem bản dùng thử</a>
+    </div>
+    <p class="muted hint">Lấy link ở Apps Script: <b>Triển khai → Quản lý triển khai</b> → copy <b>URL ứng dụng web</b>.
+      Link được nhớ trên trình duyệt này. Bản dùng thử chạy bằng dữ liệu mẫu, không lưu gì.</p>
+  </div>
+</div>
+
+<iframe id="frame" hidden allow="clipboard-write" title="Quản lý bán hàng online"></iframe>
+
+<!-- Trình duyệt chặn đăng nhập Google trong khung (iPhone/Safari...): mở trực tiếp -->
+<div class="wrap" id="blocked" hidden>
+  <div class="card">
+    <h1>Mở app trong tab riêng</h1>
+    <p class="muted">Trình duyệt này không cho đăng nhập Google bên trong trang nhúng. Bấm nút dưới để mở app trực tiếp
+      (có thể thêm vào màn hình chính để dùng như app).</p>
+    <div class="row"><a class="btn primary" id="openDirect" target="_top">Mở app</a></div>
+  </div>
+</div>
+
+<script>
+var KEY = 'qlbh_app_url';
+var $ = function (id) { return document.getElementById(id); };
+/** Chỉ nhận URL ứng dụng web Apps Script (…/macros/s/<id>/exec hoặc /dev). */
+function normalize(u) {
+  u = String(u || '').trim();
+  var m = u.match(/^https:\/\/script\.google\.com\/(?:a\/(?:macros\/)?[^\/]+\/)?macros\/s\/([A-Za-z0-9_-]{20,})\/(exec|dev)(?:[?#].*)?$/);
+  return m ? u.split(/[?#]/)[0] : '';
+}
+function appUrl() { return normalize(window.APP_URL) || normalize(localStorage.getItem(KEY)); }
+// iPhone/iPad (mọi trình duyệt trên iOS) và Safari chặn cookie bên thứ ba -> không đăng nhập Google được trong khung
+function framesBlocked() {
+  var ua = navigator.userAgent;
+  var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var safari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(ua);
+  return ios || safari;
+}
+function show(url) {
+  ['setup', 'frame', 'blocked'].forEach(function (id) { $(id).hidden = true; });
+  if (!url) {
+    $('bar').hidden = true; $('setup').hidden = false;
+    $('url').value = localStorage.getItem(KEY) || '';
+    setTimeout(function () { $('url').focus(); }, 50);
+    return;
+  }
+  $('bar').hidden = false;
+  $('openTab').href = url;
+  if (framesBlocked()) { $('openDirect').href = url; $('blocked').hidden = false; return; }
+  $('frame').hidden = false;
+  if ($('frame').getAttribute('src') !== url) $('frame').src = url;
+}
+function saveUrl() {
+  var url = normalize($('url').value);
+  if (!url) { $('err').textContent = 'Link không đúng. Link ứng dụng web có dạng https://script.google.com/macros/s/…/exec'; return; }
+  $('err').textContent = '';
+  localStorage.setItem(KEY, url);
+  show(url);
+}
+function changeUrl() {
+  if (normalize(window.APP_URL)) {
+    alert('Link app được đặt sẵn trong docs/config.js. Muốn đổi, sửa file đó trên GitHub.');
+    return;
+  }
+  localStorage.removeItem(KEY);
+  $('frame').removeAttribute('src');
+  show('');
+}
+show(appUrl());
+</script>
+</body>
+</html>

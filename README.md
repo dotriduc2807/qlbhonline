@@ -116,6 +116,23 @@ powershell -ExecutionPolicy Bypass -File dev\build-preview.ps1
 
 Lệnh này tạo `dev/preview.html`: giao diện thật chạy cùng `Code.gs` trên dữ liệu mẫu giả lập trong trình duyệt. Mở file bằng Chrome/Edge để thử. Dữ liệu mất khi tải lại trang.
 
+## Trang web trên GitHub Pages
+
+Thư mục [`docs/`](docs/) là trang web tĩnh để đưa lên GitHub Pages (địa chỉ dạng `https://<tên-tài-khoản>.github.io/qlbhonline/`):
+
+- `index.html`: **trang mở app**. Lần đầu hỏi *URL ứng dụng web* Apps Script (dạng `https://script.google.com/macros/s/…/exec`) rồi nhớ trên trình duyệt; sau đó mở app thật trong trang. Muốn mọi người dùng chung một link, điền URL vào `docs/config.js` (`window.APP_URL = '…'`). Trên iPhone/iPad và Safari, trình duyệt chặn đăng nhập Google trong khung nhúng nên trang hiện nút mở app trực tiếp.
+- `demo.html`: **bản dùng thử** với dữ liệu mẫu, chạy hoàn toàn trong trình duyệt, không đụng tới Google Sheet nào.
+
+App thật vẫn chạy trên Google Apps Script (GitHub Pages chỉ phục vụ trang tĩnh, không chạy được `Code.gs`); dữ liệu vẫn ở Google Sheets.
+
+**Bật GitHub Pages** (chủ repo, quyền quản trị): **Settings → Pages → Build and deployment → Source: Deploy from a branch**, chọn nhánh `main`, thư mục `/docs`, **Save**. Vài phút sau trang có ở địa chỉ GitHub hiện ra. Repo riêng tư cần gói GitHub trả phí mới bật được Pages, và trang Pages luôn công khai.
+
+**Sau khi sửa app**: chép `Code.gs`/`Index.html` lên Apps Script và triển khai phiên bản mới như thường lệ; chạy lại lệnh dưới để cập nhật bản dùng thử, rồi commit `docs/demo.html`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File dev\build-demo.ps1
+```
+
 ## Lưu ý
 
 - Hàng nghìn đơn vẫn chạy tốt. Khi dữ liệu rất lớn (hàng chục nghìn dòng), app sẽ chậm dần do mỗi lần tải đọc toàn bộ sheet; khi đó nên lưu trữ đơn cũ sang file khác.

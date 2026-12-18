@@ -47,7 +47,9 @@ function doGet() {
     .addMetaTag('mobile-web-app-capable', 'yes')
     .addMetaTag('apple-mobile-web-app-capable', 'yes')
     .addMetaTag('apple-mobile-web-app-title', 'Bán hàng')
-    .addMetaTag('apple-mobile-web-app-status-bar-style', 'black');
+    .addMetaTag('apple-mobile-web-app-status-bar-style', 'black')
+    // Cho phép trang trên GitHub Pages (docs/index.html) nhúng app vào khung
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 function onOpen() {
