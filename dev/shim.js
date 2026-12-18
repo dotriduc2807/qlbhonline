@@ -27,10 +27,15 @@
   };
   Range.prototype.setValue = function (v) { return this.setValues([[v]]); };
   Range.prototype.setFontWeight = function () { return this; };
+  Range.prototype.setNumberFormat = function () { return this; };
 
   function Sheet(name) { this.name = name; this.data = []; }
   Sheet.prototype.getName = function () { return this.name; };
   Sheet.prototype.getLastRow = function () { return this.data.length; };
+  Sheet.prototype.getLastColumn = function () {
+    return this.data.reduce(function (m, row) { return Math.max(m, row.length); }, 0);
+  };
+  Sheet.prototype.getMaxRows = function () { return Math.max(1000, this.data.length); };
   Sheet.prototype.getRange = function (r, c, nr, nc) { return new Range(this, r, c, nr, nc); };
   Sheet.prototype.getDataRange = function () {
     var w = this.data.reduce(function (m, row) { return Math.max(m, row.length); }, 0);
@@ -39,17 +44,45 @@
   Sheet.prototype.deleteRow = function (r) { this.data.splice(r - 1, 1); };
   Sheet.prototype.setFrozenRows = function () {};
 
-  var sheets = {};
-  var spreadsheet = {
-    getSheetByName: function (n) { return sheets[n] || null; },
-    insertSheet: function (n) { return (sheets[n] = new Sheet(n)); },
-  };
-  window.__sheets = sheets;
+  // Nhiều "file" Google Sheets trong bộ nhớ, tra theo ID
+  var files = {};
+  var counter = 0;
+  function Spreadsheet(name) {
+    this.id = 'demo' + (++counter) + 'xxxxxxxxxxxxxxxxxxxxxxxx';
+    this.name = name;
+    this.sheets = {};
+    this.trashed = false;
+    files[this.id] = this;
+  }
+  Spreadsheet.prototype.getId = function () { return this.id; };
+  Spreadsheet.prototype.getName = function () { return this.name; };
+  Spreadsheet.prototype.getUrl = function () { return 'https://docs.google.com/spreadsheets/d/' + this.id + '/edit'; };
+  Spreadsheet.prototype.getSheetByName = function (n) { return this.sheets[n] || null; };
+  Spreadsheet.prototype.insertSheet = function (n) { return (this.sheets[n] = new Sheet(n)); };
+
+  // File Sheet chứa script (giống script gắn với một Google Sheet)
+  var bound = new Spreadsheet('Dữ liệu mẫu (xem thử)');
+  window.__files = files;
+  window.__sheets = bound.sheets;
+  window.__bound = bound;
   window.SpreadsheetApp = {
-    getActiveSpreadsheet: function () { return spreadsheet; },
-    openById: function () { return spreadsheet; },
+    getActiveSpreadsheet: function () { return window.__bound; },
+    openById: function (id) {
+      var f = files[id];
+      if (!f || f.trashed) throw new Error('Không tìm thấy file ' + id);
+      return f;
+    },
+    create: function (name) { return new Spreadsheet(name); },
   };
-  window.PropertiesService = { getScriptProperties: function () { return { getProperty: function () { return null; } }; } };
+  var props = {};
+  window.PropertiesService = {
+    getScriptProperties: function () {
+      return {
+        getProperty: function (k) { return props.hasOwnProperty(k) ? props[k] : null; },
+        setProperty: function (k, v) { props[k] = String(v); },
+      };
+    },
+  };
   window.LockService = { getScriptLock: function () { return { waitLock: function () {}, releaseLock: function () {} }; } };
 
   // google.script.run: gọi hàm global, trả kết quả bất đồng bộ, mô phỏng tuần tự hóa JSON
@@ -112,7 +145,7 @@
       });
       // Lùi ngày đặt để biểu đồ có dữ liệu nhiều ngày
       var d = new Date(); d.setDate(d.getDate() - o[5]);
-      sheets.DonHang.data[i + 1][1] = d;
+      bound.sheets.DonHang.data[i + 1][1] = d;
       var status = ['Hoàn thành', 'Hoàn thành', 'Đang giao', 'Đang xử lý', 'Mới', 'Mới'][i];
       updateOrder(res.MaDH, { TrangThai: status, ThanhToan: i < 2 ? 'Đã thanh toán (COD)' : 'Chưa thanh toán' });
     });

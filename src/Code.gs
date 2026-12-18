@@ -21,10 +21,14 @@ const LOW_STOCK = 5;
 /* ======================= Web app & menu ======================= */
 
 function doGet() {
-  ensureSheets_();
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('Quản lý bán hàng online')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+    // Cho phép thêm vào màn hình chính điện thoại như một app
+    .addMetaTag('mobile-web-app-capable', 'yes')
+    .addMetaTag('apple-mobile-web-app-capable', 'yes')
+    .addMetaTag('apple-mobile-web-app-title', 'Bán hàng')
+    .addMetaTag('apple-mobile-web-app-status-bar-style', 'black');
 }
 
 function onOpen() {
@@ -41,13 +45,24 @@ function setup() {
 
 /* ======================= Helpers ======================= */
 
+/**
+ * File dữ liệu đang dùng: file đã chọn trong app (lưu ở Script Properties),
+ * nếu chưa chọn thì dùng file Sheet chứa script (khi script gắn với một Sheet).
+ */
 function ss_() {
-  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  const ss = trySS_();
+  if (!ss) throw new Error('Chưa chọn file dữ liệu. Vào mục "File dữ liệu" và dán link Google Sheet.');
+  return ss;
 }
 
-function ensureSheets_() {
-  const ss = ss_();
+function trySS_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  if (id) return SpreadsheetApp.openById(id);
+  return SpreadsheetApp.getActiveSpreadsheet() || null;
+}
+
+function ensureSheets_(target) {
+  const ss = target || ss_();
   Object.keys(SHEETS).forEach(function (name) {
     const headers = SHEETS[name];
     let sh = ss.getSheetByName(name);
@@ -56,6 +71,9 @@ function ensureSheets_() {
       sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
       sh.setFrozenRows(1);
     }
+    // Cột SĐT để dạng văn bản, tránh mất số 0 ở đầu (0901... -> 901...)
+    const sdt = headers.indexOf('SDT');
+    if (sdt >= 0) sh.getRange(1, sdt + 1, sh.getMaxRows(), 1).setNumberFormat('@');
   });
 }
 
@@ -151,8 +169,11 @@ function clean_(obj) {
 /* ======================= API: dữ liệu chung ======================= */
 
 function getBootstrap() {
-  ensureSheets_();
+  const ss = trySS_();
+  if (!ss) return { needsSetup: true };
+  ensureSheets_(ss);
   return {
+    dataFile: fileInfo_(ss),
     products: readTable_('SanPham').map(clean_),
     customers: readTable_('KhachHang').map(clean_),
     orders: readTable_('DonHang').map(clean_),
@@ -162,6 +183,70 @@ function getBootstrap() {
     channels: CHANNELS,
     lowStock: LOW_STOCK,
   };
+}
+
+/* ======================= API: file dữ liệu ======================= */
+
+function fileInfo_(ss) {
+  const id = ss.getId();
+  return {
+    id: id,
+    name: ss.getName(),
+    url: ss.getUrl(),
+    exportUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/export?format=xlsx',
+  };
+}
+
+function getDataFileInfo() {
+  const ss = trySS_();
+  return ss ? fileInfo_(ss) : null;
+}
+
+/**
+ * Kiểm tra các sheet đã có dữ liệu phải đúng thứ tự cột của app.
+ * Sheet trống hoặc chưa có sẽ được tạo/ghi tiêu đề sau đó.
+ */
+function checkLayout_(ss) {
+  const problems = [];
+  Object.keys(SHEETS).forEach(function (name) {
+    const sh = ss.getSheetByName(name);
+    if (!sh || sh.getLastRow() === 0) return;
+    const expected = SHEETS[name];
+    const width = Math.max(sh.getLastColumn(), expected.length);
+    const header = sh.getRange(1, 1, 1, width).getValues()[0];
+    for (let i = 0; i < expected.length; i++) {
+      if (String(header[i]).trim() !== expected[i]) {
+        problems.push('Sheet "' + name + '", cột ' + (i + 1) + ': cần "' + expected[i] +
+          '" nhưng đang là "' + String(header[i]).trim() + '"');
+        break;
+      }
+    }
+  });
+  if (problems.length) {
+    throw new Error('File không đúng cấu trúc dữ liệu của app:\n- ' + problems.join('\n- '));
+  }
+}
+
+/**
+ * Dùng một Google Sheet có sẵn (dán URL hoặc ID) làm file dữ liệu.
+ * Kiểm tra cấu trúc, tự tạo các sheet còn thiếu (kèm dòng tiêu đề), rồi lưu lựa chọn.
+ */
+function useExistingSheet(urlOrId) {
+  const m = String(urlOrId || '').match(/\/d\/([a-zA-Z0-9_-]+)/);
+  const id = m ? m[1] : str_(urlOrId);
+  if (!/^[a-zA-Z0-9_-]{20,}$/.test(id)) throw new Error('URL hoặc ID Google Sheet không hợp lệ.');
+  let ss;
+  try {
+    ss = SpreadsheetApp.openById(id);
+  } catch (e) {
+    throw new Error('Không mở được file. Kiểm tra lại link và quyền truy cập của tài khoản triển khai app.');
+  }
+  return withLock_(function () {
+    checkLayout_(ss);
+    ensureSheets_(ss);
+    PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', ss.getId());
+    return fileInfo_(ss);
+  });
 }
 
 /* ======================= API: sản phẩm ======================= */
@@ -400,6 +485,7 @@ function importStock(e) {
 
 /** Thống kê sản phẩm bán chạy & lợi nhuận gộp (bỏ qua đơn đã hủy). */
 function getReport() {
+  if (!trySS_()) return { topProducts: [], grossProfit: 0 };
   const valid = {};
   readTable_('DonHang').forEach(function (o) {
     if (o.TrangThai !== CANCELLED) valid[o.MaDH] = true;

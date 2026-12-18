@@ -79,7 +79,7 @@
   .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin-bottom: 14px; }
   .kv .k { color: var(--muted); }
   /* Toast & loading */
-  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 18px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 100; max-width: 90vw; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 18px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 100; max-width: 90vw; white-space: pre-line; }
   #toast.show { opacity: 1; }
   #toast.err { background: var(--danger); }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(245,246,248,.8); z-index: 90; font-size: 15px; color: var(--muted); }
@@ -90,18 +90,96 @@
   .bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
   .bar .fill { width: 100%; max-width: 34px; background: var(--primary); border-radius: 4px 4px 0 0; min-height: 2px; }
   .bar .d { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .pad { padding: 16px; }
+  .pad h4 { margin: 0 0 6px; font-size: 15px; }
+  .pad p { margin: 0 0 12px; }
+  .pad input { margin-bottom: 10px; }
+  .link-row { display: flex; gap: 10px; }
+  .link-row input { margin: 0; }
+  @media (max-width: 600px) { .link-row { flex-direction: column; } }
+  .file-badge { margin-left: auto; color: #cbd5e1; font-size: 13px; text-decoration: none; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-badge:hover { color: #fff; text-decoration: underline; }
+  .file-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .file-row .name { font-size: 17px; font-weight: 650; margin-right: auto; }
+  a.btn { text-decoration: none; color: inherit; display: inline-block; font: inherit; border: 1px solid #d1d5db; background: #fff; padding: 8px 14px; border-radius: 8px; }
+  a.btn:hover { background: #f3f4f6; }
+  .alert { background: #fef3c7; border: 1px solid #fde68a; color: #92400e; padding: 12px 16px; border-radius: 8px; }
+  code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  nav .ico { display: none; }
+  .form-grid > div, .grid2 > * { min-width: 0; }
+
+  /* ================= Điện thoại ================= */
+  @media (max-width: 640px) {
+    body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+    header { padding: 0 14px; gap: 10px; flex-wrap: nowrap; }
+    header h1 { font-size: 15px; padding: 12px 0; }
+    .file-badge { max-width: 45vw; font-size: 12px; }
+    /* Thanh menu cố định dưới đáy màn hình */
+    nav { position: fixed; left: 0; right: 0; bottom: 0; background: #111827; justify-content: space-around; gap: 0;
+          padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid #1f2937; z-index: 20; overflow: visible; }
+    nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 6px;
+                 font-size: 10.5px; border-bottom: 0; border-top: 3px solid transparent; min-width: 0; }
+    nav button.active { border-top-color: #60a5fa; border-bottom: 0; }
+    nav .ico { display: block; font-size: 19px; line-height: 1.1; }
+    main { padding: 14px 12px; }
+    .toolbar h2 { width: 100%; font-size: 18px; }
+    .toolbar input, .toolbar select { flex: 1; min-width: 0; width: auto; }
+    .toolbar .btn.primary { width: 100%; padding: 11px; }
+    .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat { padding: 12px; }
+    .stat .value { font-size: 18px; }
+    .grid2 { gap: 12px; }
+    .bars { gap: 3px; padding: 12px 10px; height: 160px; }
+    .bar .d { font-size: 9.5px; }
+    .bar:nth-child(even) .d { visibility: hidden; } /* biểu đồ hẹp: hiện nhãn ngày cách 1 */
+    table.compact th, table.compact td { padding: 8px 10px; }
+    table.compact td.wrap { min-width: 0; }
+    input, select, textarea { font-size: 16px; } /* tránh iPhone tự phóng to khi nhập */
+    button.btn.sm { padding: 7px 12px; }
+    #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+
+    /* Bảng danh sách -> dạng thẻ */
+    .table-wrap.card { background: none; border: 0; }
+    table.list thead { display: none; }
+    table.list, table.list tbody { display: block; }
+    table.list tr { display: block; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 10px; }
+    table.list td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 4px 0;
+                    white-space: normal; text-align: right; min-width: 0; }
+    table.list td::before { content: attr(data-label); color: var(--muted); font-size: 12.5px; text-align: left; flex-shrink: 0; }
+    table.list td[data-label=""] { justify-content: flex-end; padding-top: 8px; }
+    table.list td[data-label=""]::before { display: none; }
+    table.list td:first-child { font-weight: 650; }
+
+    /* Modal toàn màn hình, nút lưu luôn ở đáy */
+    .overlay { padding: 0; }
+    .modal, .modal.wide { max-width: none; min-height: 100%; border-radius: 0; display: flex; flex-direction: column; }
+    .modal-body { flex: 1; }
+    .modal-foot { position: sticky; bottom: 0; background: #fff; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+    .modal-foot .btn { padding: 11px 16px; }
+    .kv { grid-template-columns: 95px 1fr; }
+
+    /* Dòng sản phẩm trong đơn: tên ở trên, SL/giá ở dưới */
+    .items thead { display: none; }
+    .items, .items tbody { display: block; }
+    .items tr { display: grid; grid-template-columns: 64px 1fr auto 30px; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .items td { padding: 0; border: 0; }
+    .items td:first-child { grid-column: 1 / -1; }
+    .totals { width: 100%; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>🛒 Quản lý bán hàng</h1>
   <nav id="nav">
-    <button data-tab="dashboard" class="active">Tổng quan</button>
-    <button data-tab="orders">Đơn hàng</button>
-    <button data-tab="products">Sản phẩm</button>
-    <button data-tab="customers">Khách hàng</button>
-    <button data-tab="imports">Nhập kho</button>
+    <button data-tab="dashboard" class="active"><span class="ico">📊</span><span>Tổng quan</span></button>
+    <button data-tab="orders"><span class="ico">🧾</span><span>Đơn hàng</span></button>
+    <button data-tab="products"><span class="ico">📦</span><span>Sản phẩm</span></button>
+    <button data-tab="customers"><span class="ico">👥</span><span>Khách hàng</span></button>
+    <button data-tab="imports"><span class="ico">📥</span><span>Nhập kho</span></button>
+    <button data-tab="datafile"><span class="ico">⚙️</span><span>Dữ liệu</span></button>
   </nav>
+  <a id="fileBadge" class="file-badge" target="_blank" rel="noopener"></a>
 </header>
 
 <main>
@@ -156,6 +234,30 @@
     </div>
     <div class="card table-wrap" id="importsTable"></div>
   </section>
+
+  <!-- FILE DỮ LIỆU -->
+  <section id="tab-datafile" hidden>
+    <div class="toolbar"><h2>File dữ liệu</h2></div>
+    <div class="card pad" id="currentFile"></div>
+
+    <div class="card pad" style="margin-top:16px">
+      <h4>🔗 Dùng Google Sheet</h4>
+      <p class="muted">Dán link của một Google Sheet trên Drive của bạn (có thể là file trống). App sẽ tự tạo các sheet
+        <code>SanPham</code>, <code>KhachHang</code>, <code>DonHang</code>, <code>ChiTietDH</code>, <code>NhapKho</code> nếu chưa có.</p>
+      <div class="link-row">
+        <input id="sheetUrl" placeholder="https://docs.google.com/spreadsheets/d/…" onkeydown="if(event.key==='Enter')useSheet($('useSheetBtn'))">
+        <button class="btn primary" id="useSheetBtn" onclick="useSheet(this)">Dùng file này</button>
+      </div>
+      <p class="muted" style="margin:10px 0 0">Chưa có file? Tạo nhanh tại
+        <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a> rồi copy link dán vào đây.</p>
+    </div>
+
+    <div class="card pad muted" style="margin-top:16px">
+      <b>Lưu ý:</b> sheet nào đã có dữ liệu thì dòng 1 phải đúng thứ tự cột của app, nếu không app sẽ báo lỗi và giữ nguyên file
+      đang dùng. Các sheet khác trong file được giữ nguyên. Đổi sang file khác <b>không</b> chuyển dữ liệu từ file cũ:
+      file cũ vẫn còn trên Drive.
+    </div>
+  </section>
 </main>
 
 <div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
@@ -200,12 +302,18 @@ function match(q, fields) { q = norm(q).trim(); return !q || fields.some(functio
 function options(list, selected) {
   return list.map(function (v) { return '<option' + (v === selected ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('');
 }
-function table(headers, rows, emptyText) {
+/** compact = bảng nhỏ (trang tổng quan), giữ dạng bảng trên điện thoại; còn lại hiện dạng thẻ. */
+function table(headers, rows, emptyText, compact) {
   if (!rows.length) return '<div class="empty">' + (emptyText || 'Chưa có dữ liệu') + '</div>';
-  return '<table><thead><tr>' + headers.map(function (h) {
+  var labels = headers.map(function (h) { return esc(h.replace(/^#/, '')); });
+  var body = rows.map(function (r) {
+    var i = 0;
+    return r.replace(/<td/g, function () { return '<td data-label="' + (labels[i++] || '') + '"'; });
+  });
+  return '<table class="' + (compact ? 'compact' : 'list') + '"><thead><tr>' + headers.map(function (h, i) {
     var cls = h.charAt(0) === '#' ? ' class="num"' : '';
-    return '<th' + cls + '>' + esc(h.replace(/^#/, '')) + '</th>';
-  }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table>';
+    return '<th' + cls + '>' + labels[i] + '</th>';
+  }).join('') + '</tr></thead><tbody>' + body.join('') + '</tbody></table>';
 }
 var toastTimer;
 function toast(msg, isErr) {
@@ -252,14 +360,45 @@ function formData(form) {
 function reload() {
   $('loading').classList.remove('hide');
   return Promise.all([api('getBootstrap'), api('getReport')]).then(function (r) {
+    S.products = []; S.customers = []; S.orders = []; S.imports = []; S.dataFile = null;
     Object.assign(S, r[0]); S.report = r[1];
     $('orderStatusFilter').innerHTML = '<option value="">Tất cả trạng thái</option>' + options(S.statuses);
-    renderAll();
+    if (S.needsSetup) showTab('datafile'); else renderAll();
   }).catch(function (e) { toast('Lỗi tải dữ liệu: ' + e, true); })
     .finally(function () { $('loading').classList.add('hide'); });
 }
 function refreshReport() { api('getReport').then(function (r) { S.report = r; renderDashboard(); }); }
-function renderAll() { renderDashboard(); renderOrders(); renderProducts(); renderCustomers(); renderImports(); }
+function renderAll() { renderDashboard(); renderOrders(); renderProducts(); renderCustomers(); renderImports(); renderDataFile(); }
+
+/* ================= File dữ liệu ================= */
+function renderDataFile() {
+  var f = S.dataFile, badge = $('fileBadge');
+  badge.textContent = f ? '📄 ' + f.name : '⚠ Chưa chọn file dữ liệu';
+  badge.title = f ? 'File dữ liệu đang dùng — mở trên Google Sheets' : '';
+  if (f) badge.href = f.url; else badge.removeAttribute('href');
+  $('currentFile').innerHTML = f
+    ? '<div class="muted">File dữ liệu đang dùng</div><div class="file-row"><span class="name">📄 ' + esc(f.name) + '</span>' +
+      '<a class="btn" href="' + esc(f.url) + '" target="_blank" rel="noopener">Mở trên Google Sheets</a>' +
+      '<a class="btn" href="' + esc(f.exportUrl) + '" target="_blank" rel="noopener">⬇ Tải về Excel</a></div>'
+    : '<div class="alert"><b>Chưa có file dữ liệu.</b> Dán link một Google Sheet bên dưới để bắt đầu.</div>';
+}
+function confirmSwitch() {
+  return !S.dataFile || confirm('Đổi file dữ liệu? App sẽ dùng file mới từ bây giờ. Dữ liệu trong file "' +
+    S.dataFile.name + '" vẫn còn nguyên trên Drive nhưng không được chuyển sang.');
+}
+function switched(info) {
+  toast('Đang dùng file dữ liệu: ' + info.name);
+  return reload().then(function () { showTab('dashboard'); });
+}
+function useSheet(btn) {
+  var url = $('sheetUrl').value.trim();
+  if (!url) return toast('Hãy dán link Google Sheet', true);
+  if (!confirmSwitch()) return;
+  busy(btn, true);
+  api('useExistingSheet', url).then(function (info) { $('sheetUrl').value = ''; return switched(info); })
+    .catch(function (e) { toast(e, true); })
+    .finally(function () { busy(btn, false); });
+}
 
 /* ================= Tổng quan ================= */
 function renderDashboard() {
@@ -301,18 +440,18 @@ function renderDashboard() {
   var top = (S.report && S.report.topProducts) || [];
   $('topProducts').innerHTML = table(['Sản phẩm', '#SL bán', '#Doanh thu'], top.map(function (p) {
     return '<tr><td class="wrap">' + esc(p.TenSP) + '</td><td class="num">' + p.SoLuong + '</td><td class="num">' + money(p.DoanhThu) + '</td></tr>';
-  }), 'Chưa có đơn hàng');
+  }), 'Chưa có đơn hàng', true);
 
-  $('pendingOrders').innerHTML = table(['Mã', 'Khách', 'Trạng thái', '#Tổng'], pending.slice().reverse().slice(0, 8).map(function (o) {
-    return '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + esc(o.TenKH) +
-      '</td><td>' + badge(o.TrangThai) + '</td><td class="num">' + money(o.TongTien) + '</td></tr>';
-  }), 'Không có đơn cần xử lý 🎉');
+  $('pendingOrders').innerHTML = table(['Đơn / Khách', 'Trạng thái', '#Tổng'], pending.slice().reverse().slice(0, 8).map(function (o) {
+    return '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td class="wrap">' + esc(o.MaDH) +
+      '<br><span class="muted">' + esc(o.TenKH) + '</span></td><td>' + badge(o.TrangThai) + '</td><td class="num">' + money(o.TongTien) + '</td></tr>';
+  }), 'Không có đơn cần xử lý 🎉', true);
 
   var low = S.products.filter(function (p) { return num(p.TonKho) <= S.lowStock; })
     .sort(function (a, b) { return num(a.TonKho) - num(b.TonKho); });
   $('lowStock').innerHTML = table(['Mã', 'Sản phẩm', '#Tồn'], low.slice(0, 8).map(function (p) {
     return '<tr><td>' + esc(p.MaSP) + '</td><td class="wrap">' + esc(p.TenSP) + '</td><td class="num low">' + num(p.TonKho) + '</td></tr>';
-  }), 'Tồn kho ổn định');
+  }), 'Tồn kho ổn định', true);
 }
 
 /* ================= Sản phẩm ================= */
