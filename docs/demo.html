@@ -438,6 +438,11 @@
     return this;
   };
   Range.prototype.getValue = function () { return this.getValues()[0][0]; };
+  // Ô "chip"/liên kết giả lập: window.__links['<giá trị ô>'] = URL thật
+  Range.prototype.getRichTextValue = function () {
+    var v = this.getValue();
+    return { getLinkUrl: function () { return (window.__links || {})[v] || null; } };
+  };
   Range.prototype.setValue = function (v) { return this.setValues([[v]]); };
   Range.prototype.setFontWeight = function () { return this; };
   Range.prototype.setNumberFormat = function () { return this; };
@@ -796,9 +801,15 @@ const LICENSE_END_HEADERS = ['enddate', 'ngayhethan', 'hethan', 'hansudung', 'ng
   'expiredate', 'expirydate', 'expirationdate', 'end'];
 const LICENSE_LINK_HEADERS = ['link', 'linksheet', 'linkgooglesheet', 'googlesheet', 'googlesheetlink', 'sheet',
   'sheetlink', 'sheeturl', 'url', 'linkfile', 'filedulieu', 'linkdulieu', 'linkfiledulieu', 'dulieu', 'file',
-  'spreadsheet', 'spreadsheeturl', 'datasheet', 'data'];
+  'spreadsheet', 'spreadsheeturl', 'datasheet', 'data', 'linkdb', 'linkbd', 'db', 'database', 'filedb', 'sheetdb',
+  'linkdata', 'linkdatabase'];
 
 function findCol_(keys, names) { return keys.findIndex(function (k) { return names.indexOf(k) >= 0; }); }
+/** Cột link file dữ liệu: tên có sẵn trong danh sách, nếu không thì cột đầu tiên có tên bắt đầu bằng "link" (linkDB, link file...). */
+function findLinkCol_(keys) {
+  const c = findCol_(keys, LICENSE_LINK_HEADERS);
+  return c >= 0 ? c : keys.findIndex(function (k) { return /^link/.test(k); });
+}
 
 /**
  * Chuẩn hóa email: chỉ nhận Gmail. Nhập "tencuahang" thì tự thêm @gmail.com.
@@ -840,11 +851,18 @@ function lookupLicense_(email) {
       const keys = values[h].map(headerKey_);
       const ce = findCol_(keys, LICENSE_EMAIL_HEADERS), cd = findCol_(keys, LICENSE_END_HEADERS);
       if (ce < 0 || cd < 0) continue;
-      const cl = findCol_(keys, LICENSE_LINK_HEADERS);
+      const cl = findLinkCol_(keys);
       structureOk = true;
       for (let r = h + 1; r < values.length; r++) {
         if (normEmail_(values[r][ce]) !== email) continue;
-        const link = cl >= 0 ? str_(values[r][cl]) : '';
+        let link = cl >= 0 ? str_(values[r][cl]) : '';
+        if (link && !sheetIdOf_(link)) {
+          // Ô chứa chip tệp / chữ gắn liên kết: lấy URL của liên kết thay cho chữ hiển thị
+          try {
+            const url = sh.getRange(r + 1, cl + 1).getRichTextValue().getLinkUrl();
+            if (url) link = url;
+          } catch (e) { /* giữ nguyên chữ, sẽ báo link không hợp lệ */ }
+        }
         if (link && !anyLink) anyLink = link;
         let d;
         try { d = parseDay_(values[r][cd], 'enddate'); } catch (e) { d = ''; }

@@ -26,6 +26,11 @@
     return this;
   };
   Range.prototype.getValue = function () { return this.getValues()[0][0]; };
+  // Ô "chip"/liên kết giả lập: window.__links['<giá trị ô>'] = URL thật
+  Range.prototype.getRichTextValue = function () {
+    var v = this.getValue();
+    return { getLinkUrl: function () { return (window.__links || {})[v] || null; } };
+  };
   Range.prototype.setValue = function (v) { return this.setValues([[v]]); };
   Range.prototype.setFontWeight = function () { return this; };
   Range.prototype.setNumberFormat = function () { return this; };
