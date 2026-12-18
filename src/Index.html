@@ -151,7 +151,9 @@
   .license-bar[hidden] { display: none; }
   .qr-img { display: block; width: 240px; max-width: 100%; margin: 12px auto 8px; border-radius: 8px; }
   .qr-kv { margin: 0 auto 4px; max-width: 360px; }
-  #qrBox { margin-top: 10px; }
+  .qr-details { margin-top: 12px; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: 8px 12px; }
+  .qr-details summary { cursor: pointer; font-weight: 600; }
+  .qr-btn { margin-top: 4px; }
   .gmail-input { display: flex; align-items: stretch; flex: 1; min-width: 0; }
   .gmail-input input { flex: 1; min-width: 0; margin: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
   .gmail-input span { display: flex; align-items: center; padding: 0 10px; background: #f3f4f6; border: 1px solid #d1d5db;
@@ -788,7 +790,9 @@ function supplierDebts() { return sumBy(S.imports, 'MaNCC', function (e) { retur
 function methodOptions() { return options(S.payMethods); }
 function payCell(o) {
   if (o.TrangThai === 'Đã hủy') return '<span class="muted">' + esc(o.ThanhToan) + '</span>';
-  return esc(o.ThanhToan) + (num(o.ConNo) > 0 ? '<br><span class="debt">Nợ ' + money(o.ConNo) + '</span>' : '');
+  return esc(o.ThanhToan) + (num(o.ConNo) > 0 ? '<br><span class="debt">Nợ ' + money(o.ConNo) + '</span>' +
+    ' <button class="btn sm qr-btn" title="Mã QR thanh toán đơn ' + esc(o.MaDH) + '" onclick="event.stopPropagation();openOrderQr(\'' +
+    esc(o.MaDH) + '\')">📱 QR</button>' : '');
 }
 function debtCell(v) { return '<td class="num' + (v > 0 ? ' debt' : '') + '">' + money(v) + '</td>'; }
 
@@ -1197,7 +1201,11 @@ function submitOrder(btn) {
       msg += '\n⚠ Cần nhập hàng: ' + r.lowStock.map(function (p) { return p.TenSP + ' (còn ' + p.TonKho + ')'; }).join(', ');
     }
     toast(msg, r.lowStock.length ? 'warn' : false);
-    return reload();
+    var ma = r.order.MaDH;
+    // Đơn còn nợ và đã cấu hình tài khoản: hiện luôn QR của đơn để gửi/cho khách quét
+    return reload().then(function () {
+      if (bankReady() && orderQrDue(S.orders.find(function (x) { return x.MaDH === ma; }))) openOrderQr(ma);
+    });
   }).catch(function (e) { toast(e, true); busy(btn, false); calcOrder(); });
 }
 
@@ -1217,12 +1225,11 @@ function openOrderDetail(ma) {
       (receipts.length ? '<div class="muted note">' + receipts.map(function (r) {
         return '🧾 ' + esc(r.MaPT) + ' · ' + fmtDate(r.NgayThu, true) + ' · ' + money(r.SoTien) + ' · ' + esc(r.HinhThuc) + (r.GhiChu ? ' · ' + esc(r.GhiChu) : '');
       }).join('<br>') + '</div>' : '') +
-      (num(o.ConNo) > 0 ? '<div class="pay-row"><input id="payAmount" type="number" min="0" value="' + num(o.ConNo) + '" aria-label="Số tiền thu"' +
-        ' oninput="updateOrderQr(\'' + esc(ma) + '\')">' +
+      (num(o.ConNo) > 0 ? '<div class="pay-row"><input id="payAmount" type="number" min="0" value="' + num(o.ConNo) + '" aria-label="Số tiền thu">' +
         '<select id="payMethod" aria-label="Hình thức">' + methodOptions() + '</select>' +
-        '<button class="btn primary" onclick="collectOrder(this,\'' + esc(ma) + '\')">Thu tiền</button>' +
-        (cancelled ? '' : '<button class="btn" onclick="toggleOrderQr(\'' + esc(ma) + '\')">📱 QR</button>') + '</div>' +
-        '<div id="qrBox" hidden></div>' : '');
+        '<button class="btn primary" onclick="collectOrder(this,\'' + esc(ma) + '\')">Thu tiền</button></div>' : '') +
+      (orderQrDue(o) ? '<details class="qr-details" open><summary>📱 Mã QR thanh toán đơn ' + esc(ma) + ' · ' + money(o.ConNo) + '</summary>' +
+        orderQrHtml(o) + '</details>' : '');
     $('modal').innerHTML = modalShell('Đơn hàng ' + esc(ma) + ' ' + badge(o.TrangThai),
       '<div class="kv"><div class="k">Ngày đặt</div><div>' + fmtDate(o.NgayDat, true) + '</div>' +
       '<div class="k">Khách hàng</div><div>' + esc(o.TenKH) + ' <span class="muted">(' + esc(o.MaKH) + ')</span></div>' +
@@ -1272,23 +1279,46 @@ function qrBlock(amount, info) {
     (amount > 0 ? '<div class="k">Số tiền</div><div><b>' + money(amount) + '</b></div>' : '') +
     '<div class="k">Nội dung</div><div>' + esc(info) + '</div></div>';
 }
-function toggleOrderQr(ma) {
-  var box = $('qrBox');
-  box.hidden = !box.hidden;
-  if (!box.hidden) updateOrderQr(ma);
-}
-function updateOrderQr(ma) {
-  var box = $('qrBox');
-  if (!box || box.hidden) return;
+/* ----- QR gắn với đơn hàng: số tiền = số còn nợ của đơn, nội dung = mã đơn ----- */
+function orderQrDue(o) { return !!o && o.TrangThai !== 'Đã hủy' && num(o.ConNo) > 0; }
+function orderQrHtml(o) {
   if (!bankReady()) {
-    box.innerHTML = '<div class="alert">Chưa cấu hình tài khoản nhận tiền. <a href="#" onclick="closeModal();showTab(\'datafile\');return false">Cấu hình ở tab Dữ liệu</a>.</div>';
-    return;
+    return '<div class="alert">Chưa cấu hình tài khoản nhận tiền. <a href="#" onclick="closeModal();showTab(\'datafile\');' +
+      'setTimeout(function(){$(\'bankCard\').scrollIntoView()},50);return false">Cấu hình ở tab Dữ liệu</a>.</div>';
   }
-  var amt = num($('payAmount').value);
-  clearTimeout(box._t);
-  box._t = setTimeout(function () {
-    box.innerHTML = amt > 0 ? qrBlock(amt, qrInfo(ma)) : '<div class="alert">Nhập số tiền để tạo mã QR.</div>';
-  }, 300);
+  return qrBlock(num(o.ConNo), qrInfo(o.MaDH));
+}
+/** Nội dung gửi khách (Zalo/Messenger): thông tin chuyển khoản của đơn. */
+function orderPayText(o) {
+  return 'Thanh toán đơn ' + o.MaDH + ': ' + money(o.ConNo) + '\nNgân hàng: ' + bankName(S.settings.bankBin) +
+    '\nSố tài khoản: ' + S.settings.bankAccount + '\nChủ tài khoản: ' + S.settings.bankAccountName +
+    '\nNội dung chuyển khoản: ' + qrInfo(o.MaDH) + '\nMã QR: ' + qrUrl(num(o.ConNo), qrInfo(o.MaDH));
+}
+/** Cửa sổ QR của một đơn (mở từ danh sách đơn hoặc ngay sau khi tạo đơn). */
+function openOrderQr(ma) {
+  var o = S.orders.find(function (x) { return x.MaDH === ma; });
+  if (!orderQrDue(o)) return toast('Đơn ' + ma + ' không còn nợ', true);
+  var ready = bankReady();
+  openModal(modalShell('📱 QR thanh toán đơn ' + esc(ma),
+    '<div class="muted" style="text-align:center">' + esc(o.TenKH) + (o.SDT ? ' · ' + esc(o.SDT) : '') +
+    '<br>Còn phải thu <b class="debt">' + money(o.ConNo) + '</b></div>' + orderQrHtml(o),
+    (ready ? '<button class="btn" onclick="copyOrderPay(\'' + esc(ma) + '\')">📋 Sao chép thông tin CK</button>' +
+      '<a class="btn" href="' + esc(qrUrl(num(o.ConNo), qrInfo(ma))) + '" target="_blank" rel="noopener">⬇ Ảnh QR</a>' : '') +
+    '<span style="flex:1"></span><button class="btn" onclick="openOrderDetail(\'' + esc(ma) + '\')">Chi tiết đơn</button>' +
+    '<button class="btn primary" onclick="closeModal()">Đóng</button>'));
+}
+function copyOrderPay(ma) {
+  var o = S.orders.find(function (x) { return x.MaDH === ma; }), text = orderPayText(o);
+  var done = function () { toast('Đã sao chép thông tin chuyển khoản đơn ' + ma); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+  } else { fallbackCopy(text); done(); }
+}
+function fallbackCopy(text) {
+  var t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+  document.body.appendChild(t); t.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  t.remove();
 }
 function renderBankSettings() {
   var s = S.settings, sel = $('bankBin');
