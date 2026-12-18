@@ -117,6 +117,19 @@
     },
   };
   window.__clearCache = function () { cacheStore = {}; };
+  // doPost (API cho trang web) trả về ContentService; file tự tạo được chia sẻ bằng DriveApp
+  window.ContentService = {
+    MimeType: { JSON: 'application/json' },
+    createTextOutput: function (text) {
+      return { setMimeType: function () { return this; }, getContent: function () { return text; } };
+    },
+  };
+  window.__shared = {};
+  window.DriveApp = {
+    Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' },
+    Permission: { VIEW: 'VIEW', EDIT: 'EDIT' },
+    getFileById: function (id) { return { setSharing: function (a, p) { window.__shared[id] = a + ':' + p; } }; },
+  };
   window.LockService = { getScriptLock: function () { return { waitLock: function () {}, tryLock: function () { return true; }, releaseLock: function () {} }; } };
 
   // google.script.run: gọi hàm global, trả kết quả bất đồng bộ, mô phỏng tuần tự hóa JSON

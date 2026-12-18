@@ -2,10 +2,10 @@
 
 Web app quản lý bán hàng cho người bán online. Mọi dữ liệu được lưu trực tiếp trong một file **Google Sheets**: miễn phí, không cần server, mở được trên điện thoại và máy tính.
 
-Có hai cách chạy, dùng chung một mã nguồn (`src/Code.gs` + `src/Index.html`):
+Máy chủ là **Google Apps Script** (`src/Code.gs`). Có hai cách mở app:
 
-- **Bản web** (khuyên dùng để gửi link cho người khác): trang tĩnh trên GitHub Pages. Mỗi người **đăng nhập bằng tài khoản Google của mình**, dữ liệu nằm trong Google Sheet trên **Drive của chính họ**. Xem mục [Bản web](#bản-web-github-pages--đăng-nhập-google).
-- **Bản Apps Script**: chạy trên Google Apps Script bằng quyền của bạn, dữ liệu nằm trên Drive của bạn. Xem mục [Cài đặt](#cài-đặt-khoảng-5-phút-không-cần-lập-trình).
+- **Bản web** (khuyên dùng để gửi link cho người khác): trang trên GitHub Pages. Người dùng **chỉ nhập email Gmail đã đăng ký**, không cần đăng nhập Google; app dùng Google Sheet dữ liệu (linkDB) của email đó trong file danh sách. Xem mục [Bản web](#bản-web-github-pages).
+- **Mở trực tiếp trên Apps Script**: link `…/exec` của bản triển khai. Xem mục [Cài đặt](#cài-đặt-khoảng-5-phút-không-cần-lập-trình).
 
 ## Tính năng
 
@@ -124,68 +124,49 @@ powershell -ExecutionPolicy Bypass -File dev\build-preview.ps1
 
 Lệnh này tạo `dev/preview.html`: giao diện thật chạy cùng `Code.gs` trên dữ liệu mẫu giả lập trong trình duyệt. Mở file bằng Chrome/Edge để thử. Dữ liệu mất khi tải lại trang.
 
-## Bản web (GitHub Pages + đăng nhập Google)
+## Bản web (GitHub Pages)
 
-Thư mục [`docs/`](docs/) là trang web tĩnh cho GitHub Pages (địa chỉ dạng `https://<tên-tài-khoản>.github.io/qlbhonline/`):
+Thư mục [`docs/`](docs/) là trang web tĩnh cho GitHub Pages (địa chỉ `https://dotriduc2807.github.io/qlbhonline/`):
 
 | File | Là gì |
 |---|---|
-| `index.html` | **Bản web**: toàn bộ app chạy trong trình duyệt, đọc ghi Google Sheets qua Google API. Tạo bằng `dev\build-web.ps1`. |
-| `config.js` | Cấu hình: `clientId`, `apiKey` (bản web) và `APP_URL` (bản Apps Script). |
+| `index.html` | **Bản web**: giao diện app chạy trên GitHub Pages, mọi thao tác dữ liệu được gửi tới Apps Script. Tạo bằng `dev\build-web.ps1`. |
+| `config.js` | `window.APP_URL`: URL ứng dụng web Apps Script. |
 | `demo.html` | Bản dùng thử với dữ liệu mẫu, không đụng tới Google. |
-| `apps-script.html` | Trang mở bản Apps Script trong khung (cách cũ, không bắt buộc). |
+| `apps-script.html` | Trang mở app Apps Script trong khung (cách cũ, không bắt buộc). |
 
-**Người dùng làm gì**: mở link → bấm **Đăng nhập bằng Google** → chọn tài khoản → cho phép app *xem, sửa, tạo các tệp Google Drive mà bạn dùng với ứng dụng này*. App lấy email từ tài khoản đăng nhập, tra hạn dùng trong file danh sách, rồi:
+**Người dùng làm gì**: mở link → nhập tên Gmail đã đăng ký → **Lưu & kiểm tra**. Không cần đăng nhập Google. Email được nhớ trên trình duyệt đó, lần sau mở là vào thẳng; đổi email ở tab **Dữ liệu → Tài khoản sử dụng**.
 
-- Lần đầu: **tự tạo** Google Sheet `Dữ liệu bán hàng - <email>` trên Drive của người dùng, có đủ các sheet.
-- Lần sau, kể cả trên điện thoại hay máy khác: tìm lại đúng file đó (file được đánh dấu riêng trên Drive), không tạo thêm.
-- App chỉ thấy các file do chính nó tạo (quyền `drive.file`), không đọc được file khác trên Drive.
-- Cột link trong file danh sách **không được dùng** ở bản web, và app không ghi gì vào file danh sách.
+**Cách chạy**: mỗi thao tác, trang web gửi tên lệnh và email tới Apps Script (`doPost` trong `Code.gs`). Apps Script chạy bằng tài khoản của chủ app:
 
-### Cài đặt một lần (chủ app, khoảng 15 phút)
+- Tra email trong file danh sách, kiểm tra enddate. Hết hạn hoặc chưa đăng ký thì từ chối mọi lệnh đọc ghi.
+- Mở Google Sheet theo cột link (linkDB) của email đó và đọc ghi trên file này.
+- Link trống: tự tạo file `Dữ liệu bán hàng - <email>` trên Drive của chủ app, chia sẻ "bất kỳ ai có đường liên kết đều sửa được", rồi ghi link vào file danh sách. File báo cáo tháng xuất ra được chia sẻ "bất kỳ ai có đường liên kết đều xem được".
 
-Tên nút theo Google Cloud Console tiếng Việt (tiếng Anh trong ngoặc); giao diện có thể khác đôi chút.
+### Cài đặt một lần (chủ app)
 
-1. **Tạo dự án**: mở <https://console.cloud.google.com> → chọn dự án ở thanh trên cùng → **Dự án mới** (*New project*) → đặt tên, ví dụ `qlbh-web` → **Tạo**. Kiểm tra dự án mới đang được chọn.
-2. **Bật API**: menu ☰ → **API và dịch vụ** (*APIs & Services*) → **Thư viện** (*Library*). Tìm và bấm **Bật** (*Enable*) cho **Google Sheets API**, rồi làm tương tự cho **Google Drive API**.
-3. **Màn hình xin quyền đăng nhập**: menu ☰ → **Google Auth Platform** (hoặc **API và dịch vụ → Màn hình xin phép OAuth**, *OAuth consent screen*) → **Bắt đầu** (*Get started*):
-   - Tên ứng dụng (ví dụ *Quản lý bán hàng*), email hỗ trợ là Gmail của bạn.
-   - Đối tượng (*Audience*): **Bên ngoài** (*External*).
-   - Thông tin liên hệ: Gmail của bạn → đồng ý điều khoản → **Tạo**.
-   - Mục **Quyền truy cập dữ liệu** (*Data access*) → **Thêm hoặc xóa phạm vi** (*Add or remove scopes*) → tích `.../auth/drive.file`, `.../auth/userinfo.email` và `openid` → **Cập nhật** → **Lưu**. Đây đều là quyền không nhạy cảm nên Google không bắt xác minh app.
-   - Mục **Đối tượng** (*Audience*) → **Xuất bản ứng dụng** (*Publish app*) → **Xác nhận**. Nếu để ở trạng thái *Thử nghiệm* (*Testing*), chỉ những Gmail được thêm vào *Người dùng thử nghiệm* mới đăng nhập được.
-4. **Client ID**: **Google Auth Platform → Ứng dụng khách** (*Clients*), hoặc **API và dịch vụ → Thông tin xác thực → Tạo thông tin xác thực → ID ứng dụng khách OAuth** → Loại ứng dụng **Ứng dụng web** (*Web application*):
-   - **Nguồn gốc JavaScript được ủy quyền** (*Authorized JavaScript origins*): thêm `https://<tên-tài-khoản>.github.io` (không có đường dẫn, không có `/` cuối; repo này là `https://dotriduc2807.github.io`). Thêm cả `http://127.0.0.1:8765` nếu muốn thử trên máy.
-   - **Tạo** → sao chép **Client ID** (dạng `…apps.googleusercontent.com`).
-5. **API key** (để đọc file danh sách): **API và dịch vụ → Thông tin xác thực → Tạo thông tin xác thực → Khóa API** (*API key*) → sao chép. Bấm vào khóa để **giới hạn**:
-   - *Giới hạn ứng dụng*: **Trang web** (*Websites*) → thêm `https://<tên-tài-khoản>.github.io/*` (và `http://127.0.0.1:8765/*` nếu thử trên máy).
-   - *Giới hạn API*: chỉ chọn **Google Sheets API** → **Lưu**.
-6. **Chia sẻ file danh sách**: mở file danh sách trên Google Sheets → **Chia sẻ** → *Quyền truy cập chung*: **Bất kỳ ai có đường liên kết** → **Người xem**. Trình duyệt của người dùng đọc file này trực tiếp, nên phải để chế độ này.
-7. **Điền cấu hình**: sửa [`docs/config.js`](docs/config.js):
+1. Làm bước 1–3 của mục [Cài đặt](#cài-đặt-khoảng-5-phút-không-cần-lập-trình) với code mới nhất (`Code.gs`, `Index.html`, `appsscript.json`). Lần chạy cấp quyền sẽ hỏi thêm quyền **Google Drive** (để chia sẻ file tự tạo).
+2. **Triển khai** → **Triển khai mới** → **Ứng dụng web**:
+   - *Thực thi dưới dạng*: **Tôi**.
+   - *Người có quyền truy cập*: **Bất kỳ ai** (*Anyone*). Không chọn *Bất kỳ ai có Tài khoản Google*: khi đó trang web không gọi được.
+   - **Triển khai** → sao chép **URL ứng dụng web**.
 
-   ```js
-   window.QLBH_CONFIG = {
-     clientId: '1234567890-abc.apps.googleusercontent.com',
-     apiKey: 'AIza...',
-   };
-   ```
+   Đã có bản triển khai: **Quản lý các bản triển khai** → ✏️ **Chỉnh sửa** → *Phiên bản*: **Phiên bản mới**, *Người có quyền truy cập*: **Bất kỳ ai** → **Triển khai** (URL giữ nguyên).
+3. Dán URL vào [`docs/config.js`](docs/config.js): `window.APP_URL = 'https://script.google.com/macros/s/…/exec';`, rồi commit và push. GitHub Pages tự cập nhật sau 1–2 phút.
+4. File danh sách: mỗi người dùng một dòng gồm email, enddate, linkDB (để trống thì app tự tạo). Tài khoản chủ app phải **sửa được** từng file linkDB; file để chế độ "bất kỳ ai có đường liên kết đều sửa được" là đủ.
 
-   Commit và push lên GitHub. Client ID và API key được phép công khai: chúng chỉ chạy trên địa chỉ đã khai ở bước 4–5.
-8. **Bật GitHub Pages** (chủ repo): **Settings → Pages → Build and deployment → Source: Deploy from a branch**, chọn nhánh `main`, thư mục `/docs`, **Save**. Vài phút sau trang có ở `https://<tên-tài-khoản>.github.io/qlbhonline/`. Repo riêng tư cần gói GitHub trả phí mới bật được Pages (hoặc chuyển repo sang công khai). Trang Pages luôn công khai.
-
-Gửi địa chỉ đó cho người dùng. Họ cần có dòng trong file danh sách (email + enddate) mới dùng được. Trên điện thoại, mở link rồi **Thêm vào màn hình chính** như mục [Dùng trên điện thoại](#dùng-trên-điện-thoại-như-một-app).
+GitHub Pages phải được bật (chủ repo: **Settings → Pages → Source: Deploy from a branch**, nhánh `main`, thư mục `/docs`).
 
 ### Cần biết về bản web
 
-- **Đăng nhập lại khoảng mỗi giờ**: phiên đăng nhập Google của trang tĩnh chỉ kéo dài 1 giờ. Hết giờ, app hiện nút **Đăng nhập bằng Google**; bấm là vào lại, thường không cần gõ mật khẩu. Dữ liệu không mất.
-- **Hạn dùng được kiểm tra trong trình duyệt**, nên người rành kỹ thuật có thể vượt qua (bản Apps Script kiểm tra trên server nên chặt hơn). Dữ liệu vẫn nằm trên Drive của chính người dùng.
-- **File danh sách để công khai**: ai biết ID file (nằm trong mã trang web) đều xem được danh sách email và hạn dùng. Chỉ để email và enddate trong file này.
-- **Mỗi người một file, không dùng chung với nhân viên**. Không mở app trên hai máy cùng lúc để sửa: hai lần lưu gần nhau có thể ghi đè nhau hoặc trùng mã.
-- **Xuất báo cáo tháng** tạo file báo cáo trên Drive của người dùng.
+- **Không có mật khẩu**: ai biết một email còn hạn trong danh sách đều nhập được email đó và xem, sửa dữ liệu của email đó. URL Apps Script nằm công khai trong trang web. Chỉ gửi link cho người tin cậy.
+- File linkDB để "bất kỳ ai có đường liên kết đều sửa được" thì ai có link file cũng sửa được trực tiếp trên Google Sheets.
+- Mọi người dùng chung hạn mức Apps Script của tài khoản chủ app (Gmail thường: tổng thời gian chạy khoảng 90 phút/ngày). Đủ cho vài người bán nhỏ; nhiều người dùng cùng lúc sẽ phải chờ nhau vì app khóa khi ghi.
+- Mỗi lần bấm, trang chờ Apps Script trả lời (thường 1–3 giây).
 
 ### Sau khi sửa app
 
-Sửa `src/Code.gs` / `src/Index.html` (hoặc `web/web-shim.js`), rồi tạo lại các trang và commit thư mục `docs/`:
+Sửa `src/Code.gs` thì chép lên Apps Script và triển khai **phiên bản mới**. Sửa `src/Index.html` hoặc `web/remote.js` thì tạo lại trang rồi commit thư mục `docs/`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File dev\build-web.ps1
@@ -195,7 +176,7 @@ powershell -ExecutionPolicy Bypass -File dev\build-web.ps1
 powershell -ExecutionPolicy Bypass -File dev\build-demo.ps1
 ```
 
-**Thử bản web trên máy, không cần Google**: `dev\build-web-test.ps1` tạo `dev/web-test.html` dùng Google giả lập (`dev/mock-google.js`, bấm đăng nhập là vào bằng tài khoản giả `shop@gmail.com`, dữ liệu lưu trong trình duyệt). Phải mở qua máy chủ cục bộ:
+**Thử bản web trên máy, không cần Google**: `dev\build-web-test.ps1` tạo `dev/web-test.html`, trong đó `Code.gs` chạy ngay trong trang trên dữ liệu mẫu và đóng vai Apps Script (email mẫu: `cuahang`, `hethan`, `chualink`… trong `dev/shim.js`). Mở qua máy chủ cục bộ:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File dev\build-web-test.ps1
@@ -206,8 +187,6 @@ python -m http.server 8766 --bind 127.0.0.1 --directory dev
 ```
 
 Rồi mở <http://127.0.0.1:8766/web-test.html>.
-
-**Bản Apps Script** vẫn dùng được như trước: chép `Code.gs`/`Index.html` lên Apps Script và triển khai phiên bản mới; trang `apps-script.html` mở app đó (điền `APP_URL` trong `config.js`).
 
 ## Lưu ý
 

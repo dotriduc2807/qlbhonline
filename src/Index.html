@@ -149,8 +149,6 @@
   .lock-actions .btn.primary { flex: 1; }
   .license-bar { background: #fef3c7; color: #92400e; border-bottom: 1px solid #fde68a; padding: 8px 16px; font-size: 13.5px; text-align: center; cursor: pointer; }
   .license-bar[hidden] { display: none; }
-  /* Bản Apps Script / bản web (thêm class "web" vào <html>) */
-  html:not(.web) .web-only, html.web .apps-only { display: none !important; }
   .qr-img { display: block; width: 240px; max-width: 100%; margin: 12px auto 8px; border-radius: 8px; }
   .qr-kv { margin: 0 auto 4px; max-width: 360px; }
   .qr-details { margin-top: 12px; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: 8px 12px; }
@@ -253,19 +251,14 @@
     <div class="lock-ico">🔒</div>
     <h2 id="lockTitle">Nhập email đăng ký để bắt đầu</h2>
     <p id="lockReason" class="muted"></p>
-    <div class="apps-only">
-      <label for="lockEmail">Email đăng ký sử dụng app (Gmail)</label>
-      <div class="gmail-input"><input id="lockEmail" placeholder="tencuahang" autocomplete="username" autocapitalize="off" spellcheck="false"
-             onkeydown="if(event.key==='Enter')saveLicenseEmail($('lockSaveBtn'),'lockEmail')"><span>@gmail.com</span></div>
-    </div>
+    <label for="lockEmail">Email đăng ký sử dụng app (Gmail)</label>
+    <div class="gmail-input"><input id="lockEmail" placeholder="tencuahang" autocomplete="username" autocapitalize="off" spellcheck="false"
+           onkeydown="if(event.key==='Enter')saveLicenseEmail($('lockSaveBtn'),'lockEmail')"><span>@gmail.com</span></div>
     <div class="lock-actions">
-      <button class="btn primary apps-only" id="lockSaveBtn" onclick="saveLicenseEmail(this,'lockEmail')">Lưu &amp; kiểm tra</button>
-      <!-- Bản web: đăng nhập Google, email lấy từ tài khoản đăng nhập -->
-      <button class="btn primary web-only" id="lockSignInBtn" onclick="webSignIn(this)">Đăng nhập bằng Google</button>
-      <button class="btn" id="lockRecheckBtn" onclick="recheckLicense(this)">↻ Kiểm tra lại</button>
+      <button class="btn primary" id="lockSaveBtn" onclick="saveLicenseEmail(this,'lockEmail')">Lưu &amp; kiểm tra</button>
+      <button class="btn" onclick="recheckLicense(this)">↻ Kiểm tra lại</button>
     </div>
-    <p class="muted note web-only" id="lockAccount"></p>
-    <p class="muted note" id="lockRenewNote">Đã gia hạn? Bấm <b>Kiểm tra lại</b>. Hạn sử dụng tính đến hết ngày ghi trong danh sách đăng ký.</p>
+    <p class="muted note">Đã gia hạn? Bấm <b>Kiểm tra lại</b>. Hạn sử dụng tính đến hết ngày ghi trong danh sách đăng ký.</p>
   </div>
 </div>
 
@@ -363,23 +356,14 @@
     <div class="card pad" style="margin-top:16px">
       <h4>🔑 Tài khoản sử dụng</h4>
       <div id="licenseInfo"></div>
-      <div class="apps-only">
-        <label for="licenseEmail">Email đăng ký (Gmail)</label>
-        <div class="link-row">
-          <div class="gmail-input"><input id="licenseEmail" placeholder="tencuahang" autocomplete="username" autocapitalize="off"
-            spellcheck="false" onkeydown="if(event.key==='Enter')saveLicenseEmail($('licenseSaveBtn'),'licenseEmail')"><span>@gmail.com</span></div>
-          <button class="btn primary" id="licenseSaveBtn" onclick="saveLicenseEmail(this,'licenseEmail')">Lưu email</button>
-          <button class="btn" onclick="recheckLicense(this)">↻ Kiểm tra lại</button>
-        </div>
-        <p class="muted note">Hạn sử dụng và Google Sheet lưu dữ liệu được cấp theo email này. Đổi email là chuyển sang file dữ liệu của email mới.</p>
+      <label for="licenseEmail">Email đăng ký (Gmail)</label>
+      <div class="link-row">
+        <div class="gmail-input"><input id="licenseEmail" placeholder="tencuahang" autocomplete="username" autocapitalize="off"
+          spellcheck="false" onkeydown="if(event.key==='Enter')saveLicenseEmail($('licenseSaveBtn'),'licenseEmail')"><span>@gmail.com</span></div>
+        <button class="btn primary" id="licenseSaveBtn" onclick="saveLicenseEmail(this,'licenseEmail')">Lưu email</button>
+        <button class="btn" onclick="recheckLicense(this)">↻ Kiểm tra lại</button>
       </div>
-      <div class="web-only">
-        <div class="link-row">
-          <button class="btn" onclick="recheckLicense(this)">↻ Kiểm tra lại hạn dùng</button>
-          <button class="btn" onclick="webSignOut()">Đăng xuất / đổi tài khoản</button>
-        </div>
-        <p class="muted note">Email đăng ký là tài khoản Google đang đăng nhập. Dữ liệu lưu trong Google Sheet trên Drive của chính tài khoản này.</p>
-      </div>
+      <p class="muted note">Hạn sử dụng và Google Sheet lưu dữ liệu được cấp theo email này. Đổi email là chuyển sang file dữ liệu của email mới.</p>
     </div>
 
     <div class="card pad" style="margin-top:16px">
@@ -414,10 +398,7 @@
     </div>
 
     <div class="card pad muted" style="margin-top:16px">
-      <b>Lưu ý:</b>
-      <span class="apps-only">Google Sheet dữ liệu do quản trị cấp theo email; email chưa được cấp link thì app tự tạo file mới.</span>
-      <span class="web-only">Google Sheet dữ liệu được app tự tạo trên Drive của bạn ở lần đăng nhập đầu tiên; đăng nhập trên máy khác sẽ dùng lại đúng file này.
-      Không xóa file. Không mở cùng lúc trên hai máy để sửa, vì lần lưu sau sẽ ghi đè lần lưu trước.</span>
+      <b>Lưu ý:</b> Google Sheet dữ liệu do quản trị cấp theo email; email chưa được cấp link thì app tự tạo file mới.
       App tự tạo các sheet cần thiết trong file; sheet nào đã có
       dữ liệu thì dòng 1 phải đúng thứ tự cột của app. Không thêm, xóa hay đổi tên cột trong các sheet của app.
     </div>
@@ -437,13 +418,6 @@ function api(fn) {
       .withSuccessHandler(resolve)
       .withFailureHandler(function (e) {
         var msg = e && e.message ? e.message : String(e);
-        // Bản web: chưa đăng nhập / phiên đăng nhập Google hết hạn -> màn hình đăng nhập
-        var j = msg.indexOf('[SIGNIN] ');
-        if (j >= 0) {
-          msg = msg.slice(j + 9);
-          showLock({ ok: false, kind: 'signin', email: '', reason: msg });
-          return reject(msg);
-        }
         // Server từ chối vì hết hạn sử dụng -> hiện màn hình khóa
         var i = msg.indexOf('[LICENSE] ');
         if (i >= 0) {
@@ -565,23 +539,9 @@ function reload() {
 function viDate(ymd) { if (!ymd) return ''; var p = ymd.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
 var LOCK_TITLES = {
   noemail: 'Nhập email đăng ký để bắt đầu', unregistered: 'Email chưa được đăng ký', expired: 'App đã hết hạn sử dụng',
-  nodata: 'Chưa mở được dữ liệu', error: 'Không kiểm tra được đăng ký', signin: 'Đăng nhập để bắt đầu',
-  setup: 'Trang web chưa được cấu hình',
+  nodata: 'Chưa mở được dữ liệu', error: 'Không kiểm tra được đăng ký',
+  setup: 'Trang web chưa được cấu hình', // trang GitHub Pages chưa có URL Apps Script (docs/config.js)
 };
-/* ----- Bản web (GitHub Pages): đăng nhập Google thay cho nhập email ----- */
-var WEB = !!window.QLBH_WEB;
-if (WEB) document.documentElement.classList.add('web');
-function webSignIn(btn) {
-  var signedIn = !!(window.QLBH && QLBH.email());
-  busy(btn, true);
-  QLBH.signIn(signedIn).then(function () { return reload(); })
-    .catch(function (e) { toast(e, true); })
-    .finally(function () { busy(btn, false); });
-}
-function webSignOut() {
-  if (!confirm('Đăng xuất khỏi tài khoản ' + (QLBH.email() || '') + '? Dữ liệu vẫn nằm trong Google Sheet trên Drive của bạn.')) return;
-  QLBH.signOut().then(function () { location.reload(); });
-}
 /** Ô nhập chỉ hiện phần tên Gmail (đuôi @gmail.com hiển thị cố định). */
 function gmailUser(email) { return String(email || '').replace(/@gmail\.com$/i, ''); }
 /** Chuẩn hóa ô nhập: "ten" hoặc "ten@gmail.com" -> "ten@gmail.com"; null nếu sai. */
@@ -595,20 +555,11 @@ function showLock(lic) {
   $('lockReason').textContent = lic.reason || 'App đang bị khóa.';
   $('lockEmail').value = gmailUser(lic.email);
   $('lockTitle').textContent = LOCK_TITLES[lic.kind] || (!lic.email ? LOCK_TITLES.noemail : 'Không thể sử dụng app');
-  if (WEB) {
-    var signedIn = !!lic.email && lic.kind !== 'signin';
-    $('lockSignInBtn').style.display = lic.kind === 'setup' ? 'none' : '';
-    if (lic.kind === 'noemail') $('lockTitle').textContent = LOCK_TITLES.signin;
-    $('lockSignInBtn').textContent = signedIn ? 'Đổi tài khoản Google' : 'Đăng nhập bằng Google';
-    $('lockRecheckBtn').style.display = signedIn ? '' : 'none';
-    $('lockRenewNote').style.display = signedIn ? '' : 'none';
-    $('lockAccount').textContent = signedIn ? 'Đang đăng nhập: ' + lic.email : '';
-  }
   $('lockScreen').hidden = false;
   $('licenseBar').hidden = true;
   closeModal();
   $('loading').classList.add('hide');
-  if (!lic.email && !WEB) setTimeout(function () { $('lockEmail').focus(); }, 50);
+  if (!lic.email) setTimeout(function () { $('lockEmail').focus(); }, 50);
 }
 function hideLock() { $('lockScreen').hidden = true; }
 /** Lưu email (màn hình khóa hoặc tab Dữ liệu) rồi kiểm tra hạn ngay. */
@@ -760,7 +711,7 @@ function renderDataFile() {
   badge.title = f ? 'File dữ liệu đang dùng — mở trên Google Sheets' : '';
   if (f) badge.href = f.url; else badge.removeAttribute('href');
   $('currentFile').innerHTML = f
-    ? '<div class="muted">Google Sheet dữ liệu (' + (WEB ? 'trên Drive của bạn' : 'cấp theo email đăng ký') + ')</div><div class="file-row"><span class="name">📄 ' + esc(f.name) + '</span>' +
+    ? '<div class="muted">Google Sheet dữ liệu (cấp theo email đăng ký)</div><div class="file-row"><span class="name">📄 ' + esc(f.name) + '</span>' +
       '<a class="btn" href="' + esc(f.url) + '" target="_blank" rel="noopener">Mở trên Google Sheets</a>' +
       '<a class="btn" href="' + esc(f.exportUrl) + '" target="_blank" rel="noopener">⬇ Tải về Excel</a></div>'
     : '<div class="alert">Chưa mở được file dữ liệu.</div>';
