@@ -57,111 +57,146 @@ function setup() {
   ensureSheets_();
 }
 
-/* ======================= Bản quyền (hạn sử dụng app) ======================= */
+/* ======================= Bản quyền & file dữ liệu theo email ======================= */
 /*
- * Người dùng nhập email đăng ký (lưu ở Script Properties: LICENSE_EMAIL).
- * App tìm email đó trong file bản quyền và lấy cột enddate:
- *   hôm nay (theo múi giờ của script) > enddate  -> khóa app, mọi API dữ liệu đều bị từ chối.
- * Email không có trong file, hoặc enddate trống/sai -> cũng khóa.
- * File bản quyền: tài khoản triển khai app phải có quyền XEM file này.
+ * Người dùng nhập email @gmail.com (lưu ở Script Properties: LICENSE_EMAIL).
+ * App tìm email đó trong file danh sách (LICENSE_FILE_ID) và lấy:
+ *   - enddate: hôm nay (theo múi giờ của script) > enddate -> khóa app, mọi API dữ liệu đều bị từ chối
+ *   - link Google Sheet: file dữ liệu của email đó (người dùng không tự chọn file)
+ * Email không có trong danh sách, enddate trống/sai, hoặc thiếu link -> cũng khóa.
+ * Tài khoản triển khai app phải có quyền XEM file danh sách và quyền SỬA file dữ liệu.
  */
 const LICENSE_FILE_ID = '1_6kSZpdJ5EeQezrnjYTbUa-8m_7AiIT9Iu7DOS_XeEQ';
 const LICENSE_TAG = '[LICENSE] ';        // tiền tố lỗi để giao diện biết phải hiện màn hình khóa
-const LICENSE_CACHE_SECONDS = 600;       // đọc lại file bản quyền tối đa 10 phút/lần
+const LICENSE_CACHE_SECONDS = 600;       // đọc lại file danh sách tối đa 10 phút/lần
 const LICENSE_WARN_DAYS = 7;             // nhắc gia hạn khi còn <= 7 ngày
+const EMAIL_DOMAIN = '@gmail.com';
 
 let licenseMemo_ = null; // kết quả kiểm tra trong một lần gọi server
+let ssMemo_ = null;      // file dữ liệu đã mở trong một lần gọi server
 
 /** Chuẩn hóa tiêu đề cột: thường, bỏ dấu, bỏ khoảng trắng/gạch. */
 function headerKey_(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd').replace(/[\s_\-.]/g, '');
+    .replace(/đ/g, 'd').replace(/[\s_\-.:]/g, '');
 }
 const LICENSE_EMAIL_HEADERS = ['email', 'mail', 'gmail', 'emaildangky', 'taikhoan'];
 const LICENSE_END_HEADERS = ['enddate', 'ngayhethan', 'hethan', 'hansudung', 'ngayketthuc', 'expire', 'expiry',
   'expiredate', 'expirydate', 'expirationdate', 'end'];
+const LICENSE_LINK_HEADERS = ['link', 'linksheet', 'linkgooglesheet', 'googlesheet', 'googlesheetlink', 'sheet',
+  'sheetlink', 'sheeturl', 'url', 'linkfile', 'filedulieu', 'linkdulieu', 'linkfiledulieu', 'dulieu', 'file',
+  'spreadsheet', 'spreadsheeturl', 'datasheet', 'data'];
 
-function normEmail_(e) { return str_(e).toLowerCase(); }
-function validEmail_(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); }
+function findCol_(keys, names) { return keys.findIndex(function (k) { return names.indexOf(k) >= 0; }); }
 
 /**
- * Tìm enddate của email trong file bản quyền. Trả về chuỗi 'yyyy-MM-dd', '' nếu không có email,
- * hoặc ném lỗi nếu không đọc được file. Email xuất hiện nhiều dòng -> lấy enddate xa nhất.
+ * Chuẩn hóa email: chỉ nhận Gmail. Nhập "tencuahang" thì tự thêm @gmail.com.
+ * Ném lỗi nếu không phải địa chỉ @gmail.com hợp lệ.
  */
-function lookupEndDate_(email) {
+function gmail_(input) {
+  let e = str_(input).toLowerCase().replace(/\s+/g, '');
+  if (e && e.indexOf('@') < 0) e += EMAIL_DOMAIN;
+  if (!/^[a-z0-9](?:[a-z0-9.+_-]{0,62}[a-z0-9])?@gmail\.com$/.test(e)) {
+    throw new Error(e.indexOf('@') > 0 && !/@gmail\.com$/.test(e)
+      ? 'Chỉ dùng email có đuôi @gmail.com.'
+      : 'Email không hợp lệ. Nhập tên Gmail, ví dụ: tencuahang@gmail.com');
+  }
+  return e;
+}
+function normEmail_(e) { return str_(e).toLowerCase(); }
+
+/** Lấy ID từ link Google Sheet (hoặc chính ID). '' nếu không hợp lệ. */
+function sheetIdOf_(urlOrId) {
+  const s = str_(urlOrId);
+  const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/) || s.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  const id = m ? m[1] : s;
+  return /^[a-zA-Z0-9_-]{20,}$/.test(id) ? id : '';
+}
+
+/**
+ * Tìm email trong file danh sách. Trả về { end: 'yyyy-MM-dd' | '', link: '...' }.
+ * Email có nhiều dòng -> lấy dòng có enddate xa nhất (link lấy theo dòng đó, trống thì lấy link ở dòng khác).
+ * Ném lỗi nếu không đọc được file hoặc file thiếu cột.
+ */
+function lookupLicense_(email) {
   const file = SpreadsheetApp.openById(LICENSE_FILE_ID);
-  let found = null, structureOk = false;
+  let best = null, anyLink = '', hasLinkCol = false, structureOk = false;
   file.getSheets().forEach(function (sh) {
+    if (structureOk) return;
     const values = sh.getDataRange().getValues();
     // Dòng tiêu đề nằm trong 5 dòng đầu
     for (let h = 0; h < Math.min(5, values.length); h++) {
       const keys = values[h].map(headerKey_);
-      const ce = keys.findIndex(function (k) { return LICENSE_EMAIL_HEADERS.indexOf(k) >= 0; });
-      const cd = keys.findIndex(function (k) { return LICENSE_END_HEADERS.indexOf(k) >= 0; });
+      const ce = findCol_(keys, LICENSE_EMAIL_HEADERS), cd = findCol_(keys, LICENSE_END_HEADERS);
       if (ce < 0 || cd < 0) continue;
-      structureOk = true;
+      const cl = findCol_(keys, LICENSE_LINK_HEADERS);
+      structureOk = true; hasLinkCol = cl >= 0;
       for (let r = h + 1; r < values.length; r++) {
         if (normEmail_(values[r][ce]) !== email) continue;
+        const link = cl >= 0 ? str_(values[r][cl]) : '';
+        if (link && !anyLink) anyLink = link;
         let d;
         try { d = parseDay_(values[r][cd], 'enddate'); } catch (e) { d = ''; }
         if (!d) continue;
         const key = fmt_(d, 'yyyy-MM-dd');
-        if (!found || key > found) found = key;
+        if (!best || key > best.end) best = { end: key, link: link };
       }
       break;
     }
   });
-  if (!structureOk) throw new Error('File bản quyền không có cột email và enddate.');
-  return found || '';
+  if (!structureOk) throw new Error('File danh sách không có cột email và enddate.');
+  if (!hasLinkCol) throw new Error('File danh sách không có cột link Google Sheet.');
+  return { end: best ? best.end : '', link: (best && best.link) || anyLink };
 }
 
 /**
- * Trạng thái bản quyền: { ok, email, endDate ('yyyy-MM-dd'), daysLeft, reason, warn }.
- * force = true: bỏ qua bộ nhớ tạm, đọc lại file bản quyền ngay.
+ * Trạng thái: { ok, kind, email, endDate ('yyyy-MM-dd'), daysLeft, dataFileId, reason, warn }.
+ * kind: 'ok' | 'noemail' | 'unregistered' | 'expired' | 'nodata' | 'error'.
+ * force = true: bỏ qua bộ nhớ tạm, đọc lại file danh sách ngay.
  */
 function licenseStatus_(force) {
   if (licenseMemo_ && !force) return licenseMemo_;
   const props = PropertiesService.getScriptProperties();
   const email = normEmail_(props.getProperty('LICENSE_EMAIL'));
-  const st = { ok: false, email: email, endDate: '', daysLeft: null, reason: '', warn: false };
-  if (!email) {
-    st.reason = 'Chưa cấu hình email đăng ký sử dụng app.';
-    return (licenseMemo_ = st);
-  }
+  const st = { ok: false, kind: 'error', email: email, endDate: '', daysLeft: null, dataFileId: '', reason: '', warn: false };
+  const done = function (kind, reason) { st.kind = kind; st.reason = reason || ''; return (licenseMemo_ = st); };
+  if (!email) return done('noemail', 'Nhập email @gmail.com đã đăng ký để bắt đầu sử dụng app.');
+
   const cache = CacheService.getScriptCache();
-  const cacheKey = 'lic:' + email;
-  let end = force ? null : cache.get(cacheKey);
-  if (end === null) {
+  const cacheKey = 'lic2:' + email;
+  let info = force ? null : JSON.parse(cache.get(cacheKey) || 'null');
+  if (!info) {
     try {
-      end = lookupEndDate_(email);
-      cache.put(cacheKey, end, LICENSE_CACHE_SECONDS);
-      props.setProperty('LICENSE_LAST', JSON.stringify({ email: email, end: end }));
+      info = lookupLicense_(email);
+      cache.put(cacheKey, JSON.stringify(info), LICENSE_CACHE_SECONDS);
+      props.setProperty('LICENSE_LAST', JSON.stringify({ email: email, info: info }));
     } catch (e) {
-      // Không đọc được file (mạng, quyền...): dùng hạn đã đọc được lần gần nhất của chính email này
+      // Không đọc được file (mạng, quyền...): dùng thông tin đọc được lần gần nhất của chính email này
       const last = JSON.parse(props.getProperty('LICENSE_LAST') || 'null');
-      if (last && last.email === email) {
-        end = last.end;
+      if (last && last.email === email && last.info) {
+        info = last.info;
       } else {
-        st.reason = 'Không kiểm tra được hạn sử dụng: ' + String(e.message).replace(/\.?\s*$/, '.') +
-          ' Tài khoản triển khai app cần có quyền xem file bản quyền.';
-        return (licenseMemo_ = st);
+        return done('error', 'Không đọc được danh sách đăng ký: ' + String(e.message).replace(/\.?\s*$/, '.') +
+          ' Tài khoản triển khai app cần có quyền xem file danh sách.');
       }
     }
   }
-  if (!end) {
-    st.reason = 'Email ' + email + ' chưa được đăng ký sử dụng app (không có trong danh sách bản quyền).';
-    return (licenseMemo_ = st);
-  }
+  if (!info.end) return done('unregistered', 'Email ' + email + ' chưa được đăng ký sử dụng app (không có trong danh sách).');
+
   const today = fmt_(new Date(), 'yyyy-MM-dd');
-  st.endDate = end;
-  st.daysLeft = Math.round((Date.UTC.apply(null, ymdParts_(end)) - Date.UTC.apply(null, ymdParts_(today))) / 86400000);
-  if (today > end) {
-    st.reason = 'App đã hết hạn sử dụng từ ngày ' + viDate_(end) + '. Vui lòng liên hệ để gia hạn.';
-  } else {
-    st.ok = true;
-    st.warn = st.daysLeft <= LICENSE_WARN_DAYS;
+  st.endDate = info.end;
+  st.daysLeft = Math.round((Date.UTC.apply(null, ymdParts_(info.end)) - Date.UTC.apply(null, ymdParts_(today))) / 86400000);
+  if (today > info.end) return done('expired', 'App đã hết hạn sử dụng từ ngày ' + viDate_(info.end) + '. Vui lòng liên hệ để gia hạn.');
+
+  st.dataFileId = sheetIdOf_(info.link);
+  if (!st.dataFileId) {
+    return done('nodata', info.link
+      ? 'Link Google Sheet dữ liệu của email ' + email + ' trong danh sách không hợp lệ.'
+      : 'Email ' + email + ' chưa được cấp link Google Sheet dữ liệu trong danh sách. Vui lòng liên hệ quản trị.');
   }
-  return (licenseMemo_ = st);
+  st.ok = true;
+  st.warn = st.daysLeft <= LICENSE_WARN_DAYS;
+  return done('ok');
 }
 function ymdParts_(s) { const p = s.split('-').map(Number); return [p[0], p[1] - 1, p[2]]; }
 function viDate_(s) { const p = s.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
@@ -169,39 +204,59 @@ function viDate_(s) { const p = s.split('-'); return p[2] + '/' + p[1] + '/' + p
 function requireLicense_() {
   const st = licenseStatus_();
   if (!st.ok) throw new Error(LICENSE_TAG + st.reason);
+  return st;
 }
 
-/** API: trạng thái bản quyền (force = đọc lại file ngay, dùng cho nút "Kiểm tra lại"). */
+/** API: trạng thái (force = đọc lại file danh sách ngay, dùng cho nút "Kiểm tra lại"). */
 function getLicenseStatus(force) {
-  return licenseStatus_(!!force);
+  return publicLicense_(licenseStatus_(!!force));
 }
 
-/** API: lưu email đăng ký rồi kiểm tra ngay. Không bị chặn khi app đang khóa. */
+/** API: lưu email @gmail.com rồi kiểm tra ngay. Không bị chặn khi app đang khóa. */
 function setLicenseEmail(email) {
-  email = normEmail_(email);
-  if (!validEmail_(email)) throw new Error('Email không hợp lệ.');
+  email = gmail_(email);
   PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', email);
-  licenseMemo_ = null;
-  return licenseStatus_(true);
+  licenseMemo_ = null; ssMemo_ = null;
+  return publicLicense_(licenseStatus_(true));
+}
+
+/** Thông tin gửi về trình duyệt (không cần ID file dữ liệu). */
+function publicLicense_(st) {
+  const o = Object.assign({}, st);
+  delete o.dataFileId;
+  return o;
 }
 
 /* ======================= Helpers ======================= */
 
-/**
- * File dữ liệu đang dùng: file đã chọn trong app (lưu ở Script Properties),
- * nếu chưa chọn thì dùng file Sheet chứa script (khi script gắn với một Sheet).
- */
+/** File dữ liệu: lấy theo link của email đăng ký trong file danh sách. */
 function ss_() {
-  const ss = trySS_();
-  if (!ss) throw new Error('Chưa chọn file dữ liệu. Vào mục "File dữ liệu" và dán link Google Sheet.');
-  return ss;
+  return trySS_();
 }
 
 function trySS_() {
-  requireLicense_(); // mọi API đọc/ghi dữ liệu đều đi qua đây -> hết hạn là bị chặn hết
-  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (id) return SpreadsheetApp.openById(id);
-  return SpreadsheetApp.getActiveSpreadsheet() || null;
+  const lic = requireLicense_(); // mọi API đọc/ghi dữ liệu đều đi qua đây -> hết hạn là bị chặn hết
+  if (ssMemo_) return ssMemo_;
+  let ss;
+  try {
+    ss = SpreadsheetApp.openById(lic.dataFileId);
+  } catch (e) {
+    throw new Error(LICENSE_TAG + 'Không mở được Google Sheet dữ liệu của email ' + lic.email +
+      '. Tài khoản triển khai app cần có quyền sửa file này.');
+  }
+  // File mới (lần đầu dùng, hoặc link trong danh sách vừa đổi): kiểm tra cấu trúc rồi tạo các sheet còn thiếu
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('DATA_CHECKED') !== lic.dataFileId) {
+    try {
+      checkLayout_(ss);
+    } catch (e) {
+      throw new Error(LICENSE_TAG + 'Google Sheet dữ liệu của email ' + lic.email + ' ' +
+        e.message.replace(/^File /, ''));
+    }
+    ensureSheets_(ss);
+    props.setProperty('DATA_CHECKED', lic.dataFileId);
+  }
+  return (ssMemo_ = ss);
 }
 
 function ensureSheets_(target) {
@@ -361,12 +416,19 @@ function clean_(obj) {
 function getBootstrap() {
   // Kiểm tra hạn sử dụng trước khi đọc bất kỳ dữ liệu nào
   const license = licenseStatus_(true);
-  if (!license.ok) return { locked: true, license: license };
-  const ss = trySS_();
-  if (!ss) return { needsSetup: true, license: license };
+  if (!license.ok) return { locked: true, license: publicLicense_(license) };
+  let ss;
+  try {
+    ss = trySS_();
+  } catch (e) {
+    // Không mở được / sai cấu trúc file dữ liệu: người dùng không tự sửa được -> hiện màn hình khóa kèm lý do
+    const msg = String(e.message);
+    if (msg.indexOf(LICENSE_TAG) !== 0) throw e;
+    return { locked: true, license: Object.assign(publicLicense_(license), { ok: false, kind: 'nodata', reason: msg.slice(LICENSE_TAG.length) }) };
+  }
   ensureSheets_(ss);
   return {
-    license: license,
+    license: publicLicense_(license),
     dataFile: fileInfo_(ss),
     products: readTable_('SanPham').map(clean_),
     customers: readTable_('KhachHang').map(clean_),
@@ -493,28 +555,6 @@ function checkLayout_(ss) {
   if (problems.length) {
     throw new Error('File không đúng cấu trúc dữ liệu của app:\n- ' + problems.join('\n- '));
   }
-}
-
-/**
- * Dùng một Google Sheet có sẵn (dán URL hoặc ID) làm file dữ liệu.
- * Kiểm tra cấu trúc, tự tạo các sheet còn thiếu (kèm dòng tiêu đề), rồi lưu lựa chọn.
- */
-function useExistingSheet(urlOrId) {
-  const m = String(urlOrId || '').match(/\/d\/([a-zA-Z0-9_-]+)/);
-  const id = m ? m[1] : str_(urlOrId);
-  if (!/^[a-zA-Z0-9_-]{20,}$/.test(id)) throw new Error('URL hoặc ID Google Sheet không hợp lệ.');
-  let ss;
-  try {
-    ss = SpreadsheetApp.openById(id);
-  } catch (e) {
-    throw new Error('Không mở được file. Kiểm tra lại link và quyền truy cập của tài khoản triển khai app.');
-  }
-  return withLock_(function () {
-    checkLayout_(ss);
-    ensureSheets_(ss);
-    PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', ss.getId());
-    return fileInfo_(ss);
-  });
 }
 
 /* ======================= API: sản phẩm ======================= */

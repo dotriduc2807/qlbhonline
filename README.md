@@ -18,8 +18,8 @@ Web app quản lý bán hàng chạy trên **Google Apps Script**. Mọi dữ li
 - **Nhập kho**: phiếu nhập cộng vào tồn kho, cập nhật giá nhập và ghi công nợ nhà cung cấp.
 - **Báo cáo doanh thu theo tháng**: chọn tháng để xem tổng tiền thu, doanh thu sau giảm giá, giá vốn, lợi nhuận gộp, tiền chưa thu; chia theo kênh bán, sản phẩm, ngày; bảng 12 tháng trong năm. Bấm **Xuất Excel / PDF** để tạo file báo cáo trên Google Drive và tải về, hoặc **In** trực tiếp.
   *Không tính đơn đã hủy. Giá vốn lấy theo giá nhập hiện tại của sản phẩm, nên nếu giá nhập thay đổi thì lợi nhuận các tháng cũ cũng được tính lại theo giá mới.*
-- **Hạn sử dụng app theo email đăng ký**: quá ngày hết hạn trong danh sách bản quyền thì app bị khóa (xem mục bên dưới).
-- **File dữ liệu**: dán link một Google Sheet bất kỳ (kể cả file trống) để dùng làm nơi lưu dữ liệu; app tự tạo các sheet cần thiết. Có nút mở file trên Google Sheets và tải về Excel.
+- **Đăng ký theo email Gmail**: hạn sử dụng và Google Sheet lưu dữ liệu được lấy từ file danh sách theo email; quá ngày hết hạn thì app bị khóa (xem mục bên dưới).
+- **File dữ liệu**: Google Sheet được cấp theo email (kể cả file trống); app tự tạo các sheet cần thiết. Có nút mở file trên Google Sheets và tải về Excel.
 
 ## Cấu trúc dữ liệu (các sheet)
 
@@ -38,11 +38,11 @@ Web app quản lý bán hàng chạy trên **Google Apps Script**. Mọi dữ li
 - `ThanhToan` (Chưa thanh toán / Thanh toán một phần / Đã thanh toán) do app tự tính từ `DaThu` so với `TongTien`. Còn nợ = `TongTien − DaThu` (đơn đã hủy không tính nợ). Phiếu nhập: còn nợ = `ThanhTien − DaTra`.
 - `TonToiThieu` để trống = dùng mức mặc định trong `CaiDat`.
 
-Khi bạn chọn một Google Sheet, app **tự tạo** sheet nào còn thiếu (kèm dòng tiêu đề, cột SĐT để dạng văn bản). Không đổi tên sheet hay thứ tự cột, và **không thêm cột riêng vào các sheet của app** (app sẽ dùng cuối sheet để thêm cột mới khi nâng cấp).
+Khi mở Google Sheet dữ liệu, app **tự tạo** sheet nào còn thiếu (kèm dòng tiêu đề, cột SĐT để dạng văn bản). Không đổi tên sheet hay thứ tự cột, và **không thêm cột riêng vào các sheet của app** (app sẽ dùng cuối sheet để thêm cột mới khi nâng cấp).
 
 **Nâng cấp từ bản cũ**: file đang dùng được tự thêm các cột mới (`TonToiThieu`, `DaThu`, `MaNCC`, `DaTra`, `HanSuDung`) và các sheet mới khi mở app; dữ liệu cũ giữ nguyên. Đơn cũ có `ThanhToan` khác *Chưa thanh toán* được coi là đã thu đủ; phiếu nhập cũ được coi là đã trả đủ.
 
-**Google Sheet được chấp nhận khi**: mỗi sheet trong các sheet trên hoặc chưa có, hoặc trống, hoặc có dòng 1 đúng thứ tự cột như bảng trên (được phép thiếu các cột cuối, app sẽ tự thêm). Các sheet khác trong file được giữ nguyên. File sai cấu trúc sẽ bị từ chối (app báo rõ sheet/cột nào sai) và app giữ nguyên file đang dùng. File [`data/DB_QLBHONLINE.xlsx`](data/DB_QLBHONLINE.xlsx) là mẫu cấu trúc để tham khảo.
+**Google Sheet được chấp nhận khi**: mỗi sheet trong các sheet trên hoặc chưa có, hoặc trống, hoặc có dòng 1 đúng thứ tự cột như bảng trên (được phép thiếu các cột cuối, app sẽ tự thêm). Các sheet khác trong file được giữ nguyên. File sai cấu trúc sẽ bị từ chối (app báo rõ sheet/cột nào sai). File [`data/DB_QLBHONLINE.xlsx`](data/DB_QLBHONLINE.xlsx) là mẫu cấu trúc để tham khảo.
 
 ## Cài đặt (khoảng 5 phút, không cần lập trình)
 
@@ -55,25 +55,28 @@ Khi bạn chọn một Google Sheet, app **tự tạo** sheet nào còn thiếu 
    - *Thực thi với tư cách*: **Tôi**
    - *Người có quyền truy cập*: **Chỉ mình tôi** (hoặc *Bất kỳ ai có tài khoản Google* nếu muốn nhân viên dùng chung)
    - Bấm **Triển khai** và mở **URL ứng dụng web** (lưu lại hoặc ghim lên màn hình điện thoại).
-5. Tạo một Google Sheet để chứa dữ liệu (ví dụ mở <https://sheets.new>), rồi copy link của nó.
-6. Lần đầu mở app, màn hình **Nhập email đăng ký** hiện ra: nhập email đã được đăng ký sử dụng (xem mục *Hạn sử dụng app* bên dưới) rồi bấm **Lưu & kiểm tra**.
-7. Sau đó mục **File dữ liệu** hiện ra: dán link vào và bấm **Dùng file này**. App tự tạo các sheet cần thiết trong file đó.
+5. Quản trị thêm một dòng cho người dùng trong **file danh sách** (xem mục bên dưới): email Gmail, enddate và link Google Sheet chứa dữ liệu của họ (file trống cũng được, ví dụ tạo ở <https://sheets.new>).
+6. Lần đầu mở app, màn hình **Nhập email đăng ký** hiện ra: nhập tên Gmail (phần trước `@gmail.com`) rồi bấm **Lưu & kiểm tra**. App tự mở Google Sheet được cấp cho email đó và tạo các sheet cần thiết.
 
-   File đang dùng hiện ở góc trên bên phải; bấm vào để mở trên Google Sheets. Có thể đổi sang Google Sheet khác bất kỳ lúc nào trong mục **File dữ liệu**. Muốn lấy dữ liệu ra Excel, bấm **⬇ Tải về Excel**.
+   File đang dùng hiện ở góc trên bên phải; bấm vào để mở trên Google Sheets. Muốn lấy dữ liệu ra Excel, vào tab **Dữ liệu** bấm **⬇ Tải về Excel**. Người dùng **không tự chọn file dữ liệu**: muốn đổi file thì quản trị sửa link trong file danh sách.
 
-## Hạn sử dụng app (bản quyền theo email)
+## Đăng ký sử dụng: email Gmail → hạn dùng + file dữ liệu
 
-- Người dùng nhập **email đăng ký** khi mở app lần đầu (đổi lại được trong tab **Dữ liệu → Bản quyền sử dụng**). Email được lưu trong *Script Properties* (`LICENSE_EMAIL`) của dự án Apps Script.
-- Mỗi lần mở app, app tìm email đó trong **file danh sách bản quyền** (hằng số `LICENSE_FILE_ID` đầu file `Code.gs`) và lấy cột **enddate**:
-  - **Ngày hiện tại lớn hơn enddate** → app bị khóa: chỉ hiện màn hình *App đã hết hạn sử dụng*, mọi thao tác đọc/ghi dữ liệu đều bị server từ chối (không chỉ ẩn giao diện).
-  - Đúng ngày enddate vẫn dùng được đến hết ngày (tính theo múi giờ của dự án, mặc định `Asia/Ho_Chi_Minh`).
-  - Email không có trong danh sách, hoặc enddate trống/sai định dạng → cũng bị khóa.
-  - Còn ≤ 7 ngày: hiện thanh nhắc gia hạn ở đầu trang.
-- **Cấu trúc file danh sách**: một dòng tiêu đề (trong 5 dòng đầu) có cột email (tiêu đề `Email`/`Mail`) và cột ngày hết hạn (tiêu đề `EndDate`/`End date`/`Ngày hết hạn`/`Hết hạn`…, không phân biệt hoa thường, có dấu hay không). Email so khớp không phân biệt hoa thường; một email có nhiều dòng thì lấy enddate xa nhất. enddate là ô kiểu ngày, hoặc chữ dạng `dd/mm/yyyy`, `dd-mm-yyyy`, `yyyy-mm-dd`.
-- **Tài khoản Google triển khai app phải có quyền xem file danh sách** (chia sẻ quyền Người xem, hoặc *Bất kỳ ai có đường liên kết đều xem được*).
-- Gia hạn: sửa enddate trong file danh sách, người dùng bấm **↻ Kiểm tra lại** (hoặc mở lại app) là dùng tiếp. Trong lúc đang dùng, kết quả kiểm tra được nhớ tối đa 10 phút. Nếu tạm thời không đọc được file danh sách, app dùng enddate đọc được lần gần nhất của cùng email.
+- Người dùng nhập **email @gmail.com** khi mở app lần đầu (đổi lại được trong tab **Dữ liệu → Tài khoản sử dụng**); chỉ cần gõ tên, app tự thêm `@gmail.com`. Email khác đuôi `@gmail.com` bị từ chối. Email được lưu trong *Script Properties* (`LICENSE_EMAIL`) của dự án Apps Script.
+- Mỗi lần mở app, app tìm email đó trong **file danh sách** (hằng số `LICENSE_FILE_ID` đầu file `Code.gs`) và lấy:
+  - **enddate**: **ngày hiện tại lớn hơn enddate** → app bị khóa, chỉ hiện màn hình *App đã hết hạn sử dụng*, mọi thao tác đọc/ghi dữ liệu đều bị server từ chối (không chỉ ẩn giao diện). Đúng ngày enddate vẫn dùng được đến hết ngày (theo múi giờ của dự án, mặc định `Asia/Ho_Chi_Minh`). Còn ≤ 7 ngày: hiện thanh nhắc gia hạn ở đầu trang.
+  - **link Google Sheet**: file lưu dữ liệu bán hàng của email đó. Lần đầu dùng (hoặc khi link đổi), app kiểm tra cấu trúc rồi tự tạo các sheet còn thiếu.
+  - Email không có trong danh sách, enddate trống/sai, link trống/sai, file sai cấu trúc hoặc không mở được → app bị khóa và báo rõ lý do.
+- **Cấu trúc file danh sách**: một dòng tiêu đề (trong 5 dòng đầu) có 3 cột, tên cột không phân biệt hoa thường, có dấu hay không:
+  - email: `Email` / `Mail` / `Gmail`
+  - ngày hết hạn: `EndDate` / `End date` / `Ngày hết hạn` / `Hết hạn`…
+  - link dữ liệu: `Link` / `Link Google Sheet` / `Google Sheet` / `Sheet` / `URL` / `File dữ liệu`…
 
-> ⚠️ Giới hạn của cách này: email do người dùng tự nhập, nên ai biết một email còn hạn trong danh sách đều có thể nhập email đó. Người có quyền sửa code Apps Script cũng có thể bỏ đoạn kiểm tra. Ngoài ra, người được quyền xem file danh sách sẽ thấy email và hạn của mọi khách trong file: nên để file danh sách chỉ gồm email + enddate.
+  Email so khớp không phân biệt hoa thường; một email có nhiều dòng thì lấy dòng có enddate xa nhất. enddate là ô kiểu ngày, hoặc chữ dạng `dd/mm/yyyy`, `dd-mm-yyyy`, `yyyy-mm-dd`. Link là đường dẫn Google Sheet đầy đủ (hoặc chỉ ID file).
+- **Quyền**: tài khoản Google triển khai app phải **xem được file danh sách** và **sửa được từng Google Sheet dữ liệu** trong danh sách.
+- Gia hạn / đổi file: sửa dòng trong file danh sách, người dùng bấm **↻ Kiểm tra lại** (hoặc mở lại app). Trong lúc đang dùng, kết quả được nhớ tối đa 10 phút. Nếu tạm thời không đọc được file danh sách, app dùng thông tin đọc được lần gần nhất của cùng email.
+
+> ⚠️ Giới hạn của cách này: email do người dùng tự nhập, nên ai biết một email còn hạn trong danh sách đều có thể nhập email đó (và dùng file dữ liệu của email đó). Người có quyền sửa code Apps Script cũng có thể bỏ đoạn kiểm tra. Người được quyền xem file danh sách sẽ thấy email, hạn và link của mọi khách trong file.
 
 ## Dùng trên điện thoại như một app
 
@@ -93,9 +96,6 @@ Biểu tượng **Bán hàng** sẽ nằm trên màn hình chính; bấm vào l�
 - Muốn nhân viên dùng chung: lúc triển khai chọn *Người có quyền truy cập* là **Bất kỳ ai có tài khoản Google**. App vẫn chạy bằng quyền của bạn, nên chỉ cần bạn có quyền với file Sheet. Ai có link đều vào được app, nên chỉ gửi link cho người tin cậy.
 
 > Khi sửa code, vào **Triển khai → Quản lý triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai** để cập nhật, URL giữ nguyên.
-
-> Nếu tạo dự án Apps Script từ bên trong một Google Sheet (**Tiện ích mở rộng → Apps Script**), app sẽ dùng chính Sheet đó cho tới khi bạn chọn file khác trong mục File dữ liệu.
-
 ### Đẩy code bằng clasp (tùy chọn, cho lập trình viên)
 
 ```powershell

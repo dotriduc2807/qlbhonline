@@ -128,7 +128,7 @@
           setTimeout(function () {
             try {
               // Mỗi lần gọi server là một lần chạy mới: biến toàn cục của Code.gs được làm mới
-              if (typeof licenseMemo_ !== 'undefined') licenseMemo_ = null;
+              if (typeof licenseMemo_ !== 'undefined') { licenseMemo_ = null; ssMemo_ = null; }
               var res = window[name].apply(null, args);
               ok && ok(res === undefined ? null : JSON.parse(JSON.stringify(res)));
             } catch (e) {
@@ -148,16 +148,22 @@
     var lic = new Spreadsheet('Danh sách bản quyền');
     delete files[lic.id]; lic.id = LICENSE_FILE_ID; files[lic.id] = lic;
     var dd = function (n) { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
-    lic.insertSheet('Sheet1').getRange(1, 1, 6, 3).setValues([
-      ['Email', 'EndDate', 'Ghi chú'],
-      ['cuahang@example.com', dd(60), 'Còn hạn'],
-      ['HetHan@Example.com', dd(-1), 'Hết hạn hôm qua'],
-      ['homnay@example.com', dd(0), 'Hết hạn cuối ngày hôm nay'],
-      ['sapheth@example.com', dd(3), 'Còn 3 ngày'],
-      ['chuoi@example.com', '31/12/2020', 'Ngày dạng chữ, đã hết hạn'],
+    // File dữ liệu thứ 2 (trống) cấp cho email khác, để thử đổi email -> đổi file
+    var other = new Spreadsheet('Dữ liệu cửa hàng 2');
+    window.__other = other;
+    lic.insertSheet('Sheet1').getRange(1, 1, 9, 4).setValues([
+      ['Email', 'EndDate', 'Link Google Sheet', 'Ghi chú'],
+      ['cuahang@gmail.com', dd(60), bound.getUrl(), 'Còn hạn'],
+      ['HetHan@Gmail.com', dd(-1), bound.getUrl(), 'Hết hạn hôm qua'],
+      ['homnay@gmail.com', dd(0), bound.getUrl(), 'Hết hạn cuối ngày hôm nay'],
+      ['sapheth@gmail.com', dd(3), bound.getUrl(), 'Còn 3 ngày'],
+      ['chuoi@gmail.com', '31/12/2020', bound.getUrl(), 'Ngày dạng chữ, đã hết hạn'],
+      ['cuahang2@gmail.com', dd(90), other.getUrl(), 'File dữ liệu khác'],
+      ['chualink@gmail.com', dd(30), '', 'Chưa cấp link'],
+      ['linksai@gmail.com', dd(30), 'https://docs.google.com/spreadsheets/d/khongtontaiXXXXXXXXXXXXXXXX/edit', 'Link tới file không mở được'],
     ]);
-    PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', 'cuahang@example.com');
-    licenseMemo_ = null;
+    PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', 'cuahang@gmail.com');
+    licenseMemo_ = null; ssMemo_ = null;
     setup();
     var ps = [
       ['Áo thun basic trắng', 'Áo', 'Cái', 65000, 129000, 40],
