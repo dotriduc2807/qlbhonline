@@ -322,7 +322,7 @@
       <select id="orderStatusFilter" onchange="renderOrders()"></select>
       <select id="orderGroup" onchange="renderOrders()" title="Nhóm đơn hàng">
         <option value="">Không nhóm</option>
-        <option value="day">Nhóm theo ngày</option>
+        <option value="day" selected>Nhóm theo ngày</option>
         <option value="customer">Nhóm theo khách hàng</option>
       </select>
       <button class="btn primary" onclick="openOrderForm()">+ Tạo đơn</button>
@@ -374,7 +374,7 @@
       </select>
       <select id="importGroup" onchange="renderImports()" title="Nhóm phiếu nhập">
         <option value="">Không nhóm</option>
-        <option value="supplier">Nhóm theo nhà cung cấp</option>
+        <option value="supplier" selected>Nhóm theo nhà cung cấp</option>
       </select>
       <button class="btn primary" id="importAddBtn" onclick="importAdd()">+ Phiếu nhập</button>
     </div>
@@ -608,6 +608,14 @@ function table(headers, rows, emptyText, compact) {
     return '<th' + cls + '>' + labels[i] + '</th>';
   }).join('') + '</tr></thead><tbody>' + body.join('') + '</tbody></table>';
 }
+/* ----- Cách nhóm danh sách: mặc định nhóm đơn theo ngày, phiếu nhập theo nhà cung cấp; nhớ lựa chọn trên trình duyệt ----- */
+['orderGroup', 'importGroup'].forEach(function (id) {
+  var sel = $(id), key = 'qlbh.' + id, saved = null;
+  try { saved = localStorage.getItem(key); } catch (e) { /* bỏ qua */ }
+  if (saved !== null && [].some.call(sel.options, function (o) { return o.value === saved; })) sel.value = saved;
+  sel.addEventListener('change', function () { try { localStorage.setItem(key, sel.value); } catch (e) { /* bỏ qua */ } });
+});
+
 /* ----- Phân trang: chỉ vẽ các dòng của trang đang xem, danh sách dài vẫn nhanh ----- */
 var PAGE_SIZES = [20, 50, 100];
 var PAGES = {};    // key -> { page, sig }
