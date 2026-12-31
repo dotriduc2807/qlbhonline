@@ -25,7 +25,7 @@ window.__calls = [];
         // Mỗi yêu cầu là một lần chạy Apps Script mới
         var text = doPost({ postData: { contents: init.body } }).getContent();
         resolve(new Response(text, { status: 200, headers: { 'Content-Type': 'application/json' } }));
-      }, 100);
+      }, Number(localStorage.getItem('test.delay')) || 100);
     });
   };
 })();

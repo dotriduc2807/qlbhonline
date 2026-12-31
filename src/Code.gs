@@ -429,7 +429,9 @@ function toClient_(v) {
 
 /** Đọc toàn bộ sheet thành mảng object; _row là số dòng thực trên sheet. */
 function readTable_(name) {
-  const values = sheet_(name).getDataRange().getValues();
+  return tableOf_(sheet_(name).getDataRange().getValues());
+}
+function tableOf_(values) {
   if (values.length < 2) return [];
   const headers = values[0];
   const out = [];
@@ -539,9 +541,32 @@ function clean_(obj) {
 
 /* ======================= API: dữ liệu chung ======================= */
 
-function getBootstrap() {
-  // Kiểm tra hạn sử dụng trước khi đọc bất kỳ dữ liệu nào
-  const license = licenseStatus_(true);
+/**
+ * Đọc mỗi sheet đúng một lần (mỗi lần gọi Google Sheets mất vài trăm ms). Trả về { tên sheet: mảng object },
+ * hoặc null nếu có sheet còn thiếu / thiếu cột tiêu đề.
+ */
+function readAll_(ss) {
+  const out = {};
+  const ok = Object.keys(SHEETS).every(function (name) {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return false;
+    const values = sh.getDataRange().getValues();
+    const head = values[0] || [];
+    if (!SHEETS[name].every(function (h, i) { return str_(head[i]) === h; })) return false;
+    out[name] = tableOf_(values);
+    return true;
+  });
+  return ok ? out : null;
+}
+
+/**
+ * Toàn bộ dữ liệu cho giao diện, kèm báo cáo tổng quan (một lần gọi thay vì hai).
+ * force = true (nút "Tải lại"): đọc lại file danh sách đăng ký, không dùng kết quả nhớ tạm.
+ */
+function getBootstrap(force) {
+  // Kiểm tra hạn sử dụng trước khi đọc bất kỳ dữ liệu nào. Kết quả nhớ tạm báo khóa thì đọc lại: có thể vừa gia hạn
+  let license = licenseStatus_(!!force);
+  if (!license.ok && !force) license = licenseStatus_(true);
   if (!license.ok) return { locked: true, license: publicLicense_(license) };
   let ss;
   try {
@@ -552,18 +577,24 @@ function getBootstrap() {
     if (msg.indexOf(LICENSE_TAG) !== 0) throw e;
     return { locked: true, license: Object.assign(publicLicense_(license), { ok: false, kind: 'nodata', reason: msg.slice(LICENSE_TAG.length) }) };
   }
-  ensureSheets_(ss);
+  let t = readAll_(ss);
+  if (!t) {
+    ensureSheets_(ss); // chỉ tạo sheet / bổ sung cột khi thật sự thiếu
+    t = {};
+    Object.keys(SHEETS).forEach(function (name) { t[name] = readTable_(name); });
+  }
   return {
     license: publicLicense_(license),
     dataFile: fileInfo_(ss),
-    products: readTable_('SanPham').map(clean_),
-    customers: readTable_('KhachHang').map(clean_),
-    orders: readTable_('DonHang').map(orderOut_),
-    imports: readTable_('NhapKho').map(importOut_),
-    suppliers: readTable_('NhaCungCap').map(clean_),
-    receipts: readTable_('PhieuThu').map(clean_),
-    payouts: readTable_('PhieuChi').map(clean_),
-    settings: getSettings_(),
+    products: t.SanPham.map(clean_),
+    customers: t.KhachHang.map(clean_),
+    orders: t.DonHang.map(orderOut_),
+    imports: t.NhapKho.map(importOut_),
+    suppliers: t.NhaCungCap.map(clean_),
+    receipts: t.PhieuThu.map(clean_),
+    payouts: t.PhieuChi.map(clean_),
+    settings: getSettings_(t.CaiDat),
+    report: buildReport_(t.DonHang, t.SanPham, t.ChiTietDH),
     statuses: STATUSES,
     payStatuses: PAY_STATUS,
     payMethods: PAY_METHODS,
@@ -606,9 +637,9 @@ function importOut_(e) {
 
 /* ======================= Cài đặt & cảnh báo tồn kho ======================= */
 
-function getSettings_() {
+function getSettings_(rows) {
   const s = Object.assign({}, SETTINGS_DEFAULT, SETTINGS_TEXT_DEFAULT);
-  readTable_('CaiDat').forEach(function (r) {
+  (rows || readTable_('CaiDat')).forEach(function (r) {
     if (Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULT, r.Khoa) && str_(r.GiaTri) !== '') s[r.Khoa] = num_(r.GiaTri);
     if (Object.prototype.hasOwnProperty.call(SETTINGS_TEXT_DEFAULT, r.Khoa)) s[r.Khoa] = str_(r.GiaTri).replace(/^'/, '');
   });
@@ -1352,16 +1383,19 @@ function exportMonthlyReport(year, month) {
 /** Thống kê sản phẩm bán chạy & lợi nhuận gộp (bỏ qua đơn đã hủy). */
 function getReport() {
   if (!trySS_()) return { topProducts: [], grossProfit: 0 };
+  return buildReport_(readTable_('DonHang'), readTable_('SanPham'), readTable_('ChiTietDH'));
+}
+function buildReport_(orders, products, items) {
   const valid = {};
-  readTable_('DonHang').forEach(function (o) {
+  orders.forEach(function (o) {
     if (o.TrangThai !== CANCELLED) valid[o.MaDH] = true;
   });
   const cost = {};
-  readTable_('SanPham').forEach(function (p) { cost[p.MaSP] = num_(p.GiaNhap); });
+  products.forEach(function (p) { cost[p.MaSP] = num_(p.GiaNhap); });
 
   const byProduct = {};
   let profit = 0;
-  readTable_('ChiTietDH').forEach(function (i) {
+  items.forEach(function (i) {
     if (!valid[i.MaDH]) return;
     const k = i.MaSP;
     const b = byProduct[k] || (byProduct[k] = { MaSP: k, TenSP: i.TenSP, SoLuong: 0, DoanhThu: 0 });

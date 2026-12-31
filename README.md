@@ -85,7 +85,7 @@ Tên nút theo giao diện Apps Script **tiếng Việt** (tiếng Anh trong ngo
 
   Email so khớp không phân biệt hoa thường; một email có nhiều dòng thì lấy dòng có enddate xa nhất. enddate là ô kiểu ngày, hoặc chữ dạng `dd/mm/yyyy`, `dd-mm-yyyy`, `yyyy-mm-dd`. Link là đường dẫn Google Sheet đầy đủ (hoặc chỉ ID file).
 - **Quyền**: tài khoản Google triển khai app phải **xem được file danh sách** (nên cho quyền **sửa** để app ghi được link file tự tạo) và **sửa được từng Google Sheet dữ liệu** trong danh sách.
-- Gia hạn / đổi file: sửa dòng trong file danh sách, người dùng bấm **↻ Kiểm tra lại** (hoặc mở lại app). Trong lúc đang dùng, kết quả được nhớ tối đa 10 phút. Nếu tạm thời không đọc được file danh sách, app dùng thông tin đọc được lần gần nhất của cùng email.
+- Gia hạn / đổi file: sửa dòng trong file danh sách, người dùng bấm **↻ Kiểm tra lại** hoặc **↻ Tải lại** ở tab Tổng quan để áp dụng ngay. Kết quả kiểm tra được nhớ tối đa 10 phút, nên nếu chỉ mở lại app thì thay đổi có thể chậm tới 10 phút (riêng email đang bị khóa luôn được đọc lại). Nếu tạm thời không đọc được file danh sách, app dùng thông tin đọc được lần gần nhất của cùng email.
 
 > ⚠️ Giới hạn của cách này: email do người dùng tự nhập, nên ai biết một email còn hạn trong danh sách đều có thể nhập email đó (và dùng file dữ liệu của email đó). Người có quyền sửa code Apps Script cũng có thể bỏ đoạn kiểm tra. Người được quyền xem file danh sách sẽ thấy email, hạn và link của mọi khách trong file.
 
@@ -136,6 +136,8 @@ Thư mục [`docs/`](docs/) là trang web tĩnh cho GitHub Pages (địa chỉ `
 | `apps-script.html` | Trang mở app Apps Script trong khung (cách cũ, không bắt buộc). |
 
 **Người dùng làm gì**: mở link → nhập tên Gmail đã đăng ký → **Lưu & kiểm tra**. Không cần đăng nhập Google. Email được nhớ trên trình duyệt đó, lần sau mở là vào thẳng; đổi email ở tab **Dữ liệu → Tài khoản sử dụng**.
+
+**Mở nhanh**: trang web lưu dữ liệu lần tải gần nhất trên trình duyệt (`localStorage`), lần sau hiện ngay rồi cập nhật ngầm từ Google Sheets. Không nên dùng trên máy công cộng; muốn xóa thì xóa dữ liệu trang web trong cài đặt trình duyệt.
 
 **Cách chạy**: mỗi thao tác, trang web gửi tên lệnh và email tới Apps Script (`doPost` trong `Code.gs`). Apps Script chạy bằng tài khoản của chủ app:
 

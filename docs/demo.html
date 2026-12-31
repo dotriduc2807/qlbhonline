@@ -117,6 +117,9 @@
   #toast.warn { background: #b45309; }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(245,246,248,.8); z-index: 90; font-size: 15px; color: var(--muted); }
   #loading.hide { display: none; }
+  .sync-bar { padding: 6px 16px; font-size: 13px; text-align: center; background: #eef2ff; color: #3730a3; }
+  .sync-bar.err { background: #fef3c7; color: #92400e; }
+  .sync-bar[hidden] { display: none; }
   .spinner { width: 22px; height: 22px; border: 3px solid #cbd5e1; border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; margin-right: 10px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .bars { padding: 14px 16px; display: flex; align-items: flex-end; gap: 6px; height: 190px; }
@@ -279,6 +282,7 @@
   </nav>
   <a id="fileBadge" class="file-badge" target="_blank" rel="noopener"></a>
 </header>
+<div id="syncBar" class="sync-bar" role="status" hidden></div>
 <div id="licenseBar" class="license-bar" hidden onclick="showTab('datafile')"></div>
 
 <!-- Màn hình khóa: chưa cấu hình email / hết hạn sử dụng -->
@@ -301,7 +305,7 @@
 <main>
   <!-- TỔNG QUAN -->
   <section id="tab-dashboard">
-    <div class="toolbar"><h2>Tổng quan</h2><button class="btn" onclick="reload()">↻ Tải lại</button></div>
+    <div class="toolbar"><h2>Tổng quan</h2><button class="btn" onclick="reload(true)">↻ Tải lại</button></div>
     <div id="expiryAlert"></div>
     <div id="restockAlert"></div>
     <div class="stats" id="stats"></div>
@@ -1137,7 +1141,9 @@ function toClient_(v) {
 
 /** Đọc toàn bộ sheet thành mảng object; _row là số dòng thực trên sheet. */
 function readTable_(name) {
-  const values = sheet_(name).getDataRange().getValues();
+  return tableOf_(sheet_(name).getDataRange().getValues());
+}
+function tableOf_(values) {
   if (values.length < 2) return [];
   const headers = values[0];
   const out = [];
@@ -1247,9 +1253,32 @@ function clean_(obj) {
 
 /* ======================= API: dữ liệu chung ======================= */
 
-function getBootstrap() {
-  // Kiểm tra hạn sử dụng trước khi đọc bất kỳ dữ liệu nào
-  const license = licenseStatus_(true);
+/**
+ * Đọc mỗi sheet đúng một lần (mỗi lần gọi Google Sheets mất vài trăm ms). Trả về { tên sheet: mảng object },
+ * hoặc null nếu có sheet còn thiếu / thiếu cột tiêu đề.
+ */
+function readAll_(ss) {
+  const out = {};
+  const ok = Object.keys(SHEETS).every(function (name) {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return false;
+    const values = sh.getDataRange().getValues();
+    const head = values[0] || [];
+    if (!SHEETS[name].every(function (h, i) { return str_(head[i]) === h; })) return false;
+    out[name] = tableOf_(values);
+    return true;
+  });
+  return ok ? out : null;
+}
+
+/**
+ * Toàn bộ dữ liệu cho giao diện, kèm báo cáo tổng quan (một lần gọi thay vì hai).
+ * force = true (nút "Tải lại"): đọc lại file danh sách đăng ký, không dùng kết quả nhớ tạm.
+ */
+function getBootstrap(force) {
+  // Kiểm tra hạn sử dụng trước khi đọc bất kỳ dữ liệu nào. Kết quả nhớ tạm báo khóa thì đọc lại: có thể vừa gia hạn
+  let license = licenseStatus_(!!force);
+  if (!license.ok && !force) license = licenseStatus_(true);
   if (!license.ok) return { locked: true, license: publicLicense_(license) };
   let ss;
   try {
@@ -1260,18 +1289,24 @@ function getBootstrap() {
     if (msg.indexOf(LICENSE_TAG) !== 0) throw e;
     return { locked: true, license: Object.assign(publicLicense_(license), { ok: false, kind: 'nodata', reason: msg.slice(LICENSE_TAG.length) }) };
   }
-  ensureSheets_(ss);
+  let t = readAll_(ss);
+  if (!t) {
+    ensureSheets_(ss); // chỉ tạo sheet / bổ sung cột khi thật sự thiếu
+    t = {};
+    Object.keys(SHEETS).forEach(function (name) { t[name] = readTable_(name); });
+  }
   return {
     license: publicLicense_(license),
     dataFile: fileInfo_(ss),
-    products: readTable_('SanPham').map(clean_),
-    customers: readTable_('KhachHang').map(clean_),
-    orders: readTable_('DonHang').map(orderOut_),
-    imports: readTable_('NhapKho').map(importOut_),
-    suppliers: readTable_('NhaCungCap').map(clean_),
-    receipts: readTable_('PhieuThu').map(clean_),
-    payouts: readTable_('PhieuChi').map(clean_),
-    settings: getSettings_(),
+    products: t.SanPham.map(clean_),
+    customers: t.KhachHang.map(clean_),
+    orders: t.DonHang.map(orderOut_),
+    imports: t.NhapKho.map(importOut_),
+    suppliers: t.NhaCungCap.map(clean_),
+    receipts: t.PhieuThu.map(clean_),
+    payouts: t.PhieuChi.map(clean_),
+    settings: getSettings_(t.CaiDat),
+    report: buildReport_(t.DonHang, t.SanPham, t.ChiTietDH),
     statuses: STATUSES,
     payStatuses: PAY_STATUS,
     payMethods: PAY_METHODS,
@@ -1314,9 +1349,9 @@ function importOut_(e) {
 
 /* ======================= Cài đặt & cảnh báo tồn kho ======================= */
 
-function getSettings_() {
+function getSettings_(rows) {
   const s = Object.assign({}, SETTINGS_DEFAULT, SETTINGS_TEXT_DEFAULT);
-  readTable_('CaiDat').forEach(function (r) {
+  (rows || readTable_('CaiDat')).forEach(function (r) {
     if (Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULT, r.Khoa) && str_(r.GiaTri) !== '') s[r.Khoa] = num_(r.GiaTri);
     if (Object.prototype.hasOwnProperty.call(SETTINGS_TEXT_DEFAULT, r.Khoa)) s[r.Khoa] = str_(r.GiaTri).replace(/^'/, '');
   });
@@ -2060,16 +2095,19 @@ function exportMonthlyReport(year, month) {
 /** Thống kê sản phẩm bán chạy & lợi nhuận gộp (bỏ qua đơn đã hủy). */
 function getReport() {
   if (!trySS_()) return { topProducts: [], grossProfit: 0 };
+  return buildReport_(readTable_('DonHang'), readTable_('SanPham'), readTable_('ChiTietDH'));
+}
+function buildReport_(orders, products, items) {
   const valid = {};
-  readTable_('DonHang').forEach(function (o) {
+  orders.forEach(function (o) {
     if (o.TrangThai !== CANCELLED) valid[o.MaDH] = true;
   });
   const cost = {};
-  readTable_('SanPham').forEach(function (p) { cost[p.MaSP] = num_(p.GiaNhap); });
+  products.forEach(function (p) { cost[p.MaSP] = num_(p.GiaNhap); });
 
   const byProduct = {};
   let profit = 0;
-  readTable_('ChiTietDH').forEach(function (i) {
+  items.forEach(function (i) {
     if (!valid[i.MaDH]) return;
     const k = i.MaSP;
     const b = byProduct[k] || (byProduct[k] = { MaSP: k, TenSP: i.TenSP, SoLuong: 0, DoanhThu: 0 });
@@ -2088,8 +2126,15 @@ __seed();
 </script>
 <script>
 /* ================= Gọi server ================= */
+var refreshing = null; // Promise của lần cập nhật ngầm đang chạy (xem boot)
+var WRITES = /^(save|delete|record|create|update|import)/;
 function api(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
+  // Lệnh ghi chờ cập nhật ngầm xong: nếu không, dữ liệu đọc trước lúc ghi về sau sẽ đè mất thay đổi trên màn hình
+  if (refreshing && WRITES.test(fn)) return refreshing.then(function () { return callServer(fn, args); });
+  return callServer(fn, args);
+}
+function callServer(fn, args) {
   return new Promise(function (resolve, reject) {
     var runner = google.script.run
       .withSuccessHandler(resolve)
@@ -2354,24 +2399,85 @@ function formData(form) {
 }
 
 /* ================= Tải dữ liệu ================= */
-function reload() {
+var loadSeq = 0;
+/** Lấy toàn bộ dữ liệu từ server (chưa đưa lên màn hình). force: đọc lại cả file danh sách đăng ký. */
+function fetchData(force) {
+  return api('getBootstrap', !!force).then(function (b) {
+    // Code.gs bản cũ chưa gửi kèm báo cáo: gọi thêm
+    if (b.locked || b.report) return b;
+    return api('getReport').then(function (rep) { b.report = rep; return b; });
+  });
+}
+/** Đưa dữ liệu lên màn hình; bị khóa thì hiện màn hình khóa. */
+function applyData(b) {
+  if (b.locked) { clearSaved(); S.license = b.license; showLock(b.license); return; }
+  hideLock();
+  S.products = []; S.customers = []; S.orders = []; S.imports = []; S.suppliers = []; S.receipts = []; S.payouts = []; S.dataFile = null; S.monthly = null;
+  Object.assign(S, b);
+  renderLicenseBar();
+  var status = $('orderStatusFilter').value;
+  $('orderStatusFilter').innerHTML = '<option value="">Tất cả trạng thái</option>' + options(S.statuses) +
+    '<option value="__debt">Còn nợ tiền</option>';
+  $('orderStatusFilter').value = status; // cập nhật ngầm không làm mất bộ lọc đang chọn
+  if (currentTab() === 'report') showTab('report');
+  else renderAll();
+}
+function reload(force) {
+  var seq = ++loadSeq;
   $('loading').classList.remove('hide');
-  // Kiểm tra hạn sử dụng trước (getBootstrap), còn hạn mới tải báo cáo
-  return api('getBootstrap').then(function (b) {
-    if (b.locked) return [b, null];
-    return api('getReport').then(function (rep) { return [b, rep]; });
-  }).then(function (r) {
-    if (r[0].locked) { S.license = r[0].license; showLock(r[0].license); return; }
-    hideLock();
-    S.products = []; S.customers = []; S.orders = []; S.imports = []; S.suppliers = []; S.receipts = []; S.payouts = []; S.dataFile = null; S.monthly = null;
-    Object.assign(S, r[0]); S.report = r[1];
-    renderLicenseBar();
-    $('orderStatusFilter').innerHTML = '<option value="">Tất cả trạng thái</option>' + options(S.statuses) +
-      '<option value="__debt">Còn nợ tiền</option>';
-    if (currentTab() === 'report') showTab('report');
-    else renderAll();
+  return fetchData(force).then(function (b) {
+    if (seq !== loadSeq) return; // đã có lần tải mới hơn
+    syncBar('');
+    applyData(b); saveData(b);
   }).catch(function (e) { if (!$('lockScreen').hidden) return; toast('Lỗi tải dữ liệu: ' + e, true); })
-    .finally(function () { $('loading').classList.add('hide'); });
+    .finally(function () { if (seq === loadSeq) $('loading').classList.add('hide'); });
+}
+
+/* ----- Mở nhanh (trang web GitHub Pages): hiện ngay dữ liệu lần trước đã lưu trên trình duyệt, rồi cập nhật ngầm ----- */
+var SAVED_KEY = 'qlbh.data';
+/** Email đang dùng trên trang web; '' khi mở trực tiếp trên Apps Script (email nằm ở server) -> không lưu dữ liệu. */
+function webEmail() {
+  if (!window.APP_URL) return '';
+  try { return localStorage.getItem('qlbh.email') || ''; } catch (e) { return ''; }
+}
+function clearSaved() { try { localStorage.removeItem(SAVED_KEY); } catch (e) { /* bỏ qua */ } }
+function saveData(b) {
+  if (b.locked || !webEmail()) return;
+  try {
+    localStorage.setItem(SAVED_KEY, JSON.stringify({ email: b.license.email, at: Date.now(), data: b }));
+  } catch (e) { clearSaved(); } // quá dung lượng trình duyệt: lần sau tải như thường
+}
+/** Dữ liệu đã lưu của đúng email này và còn hạn sử dụng; null nếu không dùng được. */
+function savedData() {
+  try {
+    var s = JSON.parse(localStorage.getItem(SAVED_KEY) || 'null'), email = webEmail();
+    if (!s || !email || s.email !== email || !s.data || !s.data.license) return null;
+    return s.data.license.endDate >= dayKey(new Date()) ? s : null;
+  } catch (e) { return null; }
+}
+function syncBar(text, isErr) {
+  $('syncBar').hidden = !text; $('syncBar').textContent = text; $('syncBar').classList.toggle('err', !!isErr);
+}
+function boot() {
+  var saved = savedData();
+  if (!saved) return reload();
+  try { applyData(saved.data); } catch (e) { clearSaved(); return reload(); }
+  $('loading').classList.add('hide');
+  var seq = ++loadSeq, before = JSON.stringify(saved.data), when = fmtDate(new Date(saved.at).toISOString(), true);
+  syncBar('↻ Đang cập nhật… (đang xem dữ liệu lúc ' + when + ')');
+  refreshing = fetchData().then(function (b) {
+    if (seq !== loadSeq) return;
+    syncBar('');
+    var changed = JSON.stringify(b) !== before;
+    if (changed) applyData(b);
+    saveData(b);
+    if (changed && !b.locked && $('overlay').classList.contains('open')) {
+      toast('Dữ liệu vừa được cập nhật. Kiểm tra lại thông tin đang mở trước khi lưu.', 'warn');
+    }
+  }).catch(function () {
+    if (seq === loadSeq && $('lockScreen').hidden) syncBar('⚠ Chưa cập nhật được, đang xem dữ liệu lúc ' + when + '. Bấm ↻ Tải lại ở tab Tổng quan để thử lại.', true);
+  }).finally(function () { refreshing = null; });
+  return refreshing;
 }
 
 /* ================= Bản quyền (hạn sử dụng) ================= */
@@ -3547,7 +3653,7 @@ function saveWarnSettings(btn) {
   }).catch(function (e) { toast(e, true); }).finally(function () { busy(btn, false); });
 }
 
-reload();
+boot();
 </script>
 <div id="demoBanner" style="position:fixed;left:0;right:0;margin:0 auto;width:fit-content;bottom:calc(72px + env(safe-area-inset-bottom));z-index:9999;background:#111827;color:#fff;font:13px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px)">
   <span>🧪 Bản dùng thử · dữ liệu mẫu, không lưu</span>
