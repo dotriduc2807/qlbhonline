@@ -69,13 +69,14 @@ function doPost(e) {
     const fn = globalThis[name];
     requestEmail_ = normEmail_(req.email);
     if (requestEmail_ && name !== 'setLicenseEmail') requestEmail_ = gmail_(requestEmail_);
+    requestId_ = str_(req.rid).slice(0, 60);
     licenseMemo_ = null; ssMemo_ = null;
     const result = fn.apply(null, Array.isArray(req.args) ? req.args : []);
     out = { ok: true, result: result === undefined ? null : result };
   } catch (err) {
     out = { ok: false, error: String((err && err.message) || err) };
   } finally {
-    requestEmail_ = null;
+    requestEmail_ = null; requestId_ = '';
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -124,6 +125,8 @@ const EMAIL_DOMAIN = '@gmail.com';
  * email lấy từ Script Properties như trước.
  */
 let requestEmail_ = null;
+/** Mã của lệnh ghi do trang web gửi kèm. Mạng rớt, trang web gửi lại cùng mã thì trả kết quả cũ, không ghi lần hai (withLock_). */
+let requestId_ = '';
 
 let licenseMemo_ = null; // kết quả kiểm tra trong một lần gọi server
 let ssMemo_ = null;      // file dữ liệu đã mở trong một lần gọi server
@@ -541,8 +544,14 @@ function withLock_(fn) {
   lock.waitLock(20000);
   lastRows_ = {};
   try {
+    const cache = requestId_ ? CacheService.getScriptCache() : null, key = 'rid:' + requestId_;
+    const done = cache && cache.get(key);
+    if (done) return JSON.parse(done);
     const result = fn();
     SpreadsheetApp.flush(); // lưu xong mới nhả khóa: lần ghi kế tiếp luôn đọc được dữ liệu mới
+    if (cache) {
+      try { cache.put(key, JSON.stringify(result === undefined ? null : result), 600); } catch (e) { console.log('Không nhớ được kết quả: ' + e.message); }
+    }
     return result;
   } finally {
     lastRows_ = null;
@@ -603,6 +612,7 @@ function getBootstrap(force) {
   }
   return {
     license: publicLicense_(license),
+    safeRetry: true, // server nhận ra lệnh ghi gửi lại (requestId_) -> trang web được tự gửi lại khi mạng rớt
     dataFile: fileInfo_(ss),
     products: t.SanPham.map(clean_),
     customers: t.KhachHang.map(clean_),

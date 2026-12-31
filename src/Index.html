@@ -112,7 +112,10 @@
   #toast.warn { background: #b45309; }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(245,246,248,.8); z-index: 90; font-size: 15px; color: var(--muted); }
   #loading.hide { display: none; }
-  .sync-bar { padding: 6px 16px; font-size: 13px; text-align: center; background: #eef2ff; color: #3730a3; }
+  /* Trạng thái lưu / cập nhật: nổi trên trang, hiện rồi tắt không làm nội dung bị đẩy lên xuống */
+  .sync-bar { position: fixed; left: 16px; bottom: 16px; z-index: 70; max-width: calc(100vw - 32px); padding: 7px 14px; border-radius: 16px;
+    font-size: 13px; background: #eef2ff; color: #3730a3; box-shadow: 0 4px 14px rgba(17,24,39,.18); pointer-events: none; }
+  .save-error { margin: 0 0 12px; padding: 9px 12px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 13px; }
   .sync-bar.err { background: #fef3c7; color: #92400e; }
   .sync-bar[hidden] { display: none; }
   .spinner { width: 22px; height: 22px; border: 3px solid #cbd5e1; border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; margin-right: 10px; }
@@ -226,7 +229,8 @@
     table.compact td.wrap { min-width: 0; }
     input, select, textarea { font-size: 16px; } /* tránh iPhone tự phóng to khi nhập */
     button.btn.sm { padding: 7px 12px; }
-    #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+    .sync-bar { left: 10px; bottom: calc(72px + env(safe-area-inset-bottom)); }
+    #toast { bottom: calc(116px + env(safe-area-inset-bottom)); }
 
     /* Bảng danh sách -> dạng thẻ */
     .table-wrap.card { background: none; border: 0; }
@@ -278,6 +282,7 @@
   <a id="fileBadge" class="file-badge" target="_blank" rel="noopener"></a>
 </header>
 <div id="syncBar" class="sync-bar" role="status" hidden></div>
+<div id="failBar"></div>
 <div id="licenseBar" class="license-bar" hidden onclick="showTab('datafile')"></div>
 
 <!-- Màn hình khóa: chưa cấu hình email / hết hạn sử dụng -->
@@ -703,6 +708,7 @@ function currentTab() { var b = document.querySelector('#nav button.active'); re
 /* ================= Modal ================= */
 function openModal(html, wide) {
   $('modal').className = 'modal' + (wide ? ' wide' : '');
+  delete $('modal').dataset.order;
   $('modal').innerHTML = html;
   $('overlay').classList.add('open');
   var f = $('modal').querySelector('input:not([type=hidden]),select,textarea'); if (f) f.focus();
@@ -716,6 +722,88 @@ function modalShell(title, body, foot) {
 }
 function formData(form) {
   var o = {}; new FormData(form).forEach(function (v, k) { o[k] = v; }); return o;
+}
+
+/* ================= Lưu ngầm ================= */
+// Bấm lưu là form đóng ngay để làm việc khác; lệnh ghi chạy ngầm (khoảng 3 giây với Google Sheets).
+// Lưu lỗi: màn hình trả lại như cũ và form mở lại, còn nguyên những gì đã nhập.
+var turns = {};
+/** Các lệnh ghi cùng key (cùng một đơn, một sản phẩm...) gửi lần lượt, server nhận đúng thứ tự bấm. */
+function inTurn(key, send) {
+  writeSeq++; writing++; syncStatus(); // tính cả lệnh đang xếp hàng
+  var run = (turns[key] || Promise.resolve()).then(send);
+  turns[key] = run.catch(function () { /* lần sau vẫn gửi */ });
+  return run.finally(function () { writing--; syncStatus(); });
+}
+/** Chụp lại các dòng trước khi sửa tại chỗ; gọi hàm trả về để hoàn nguyên. */
+function keepRows(name, key, rows) {
+  var copy = rows.map(function (r) { return Object.assign({}, r); });
+  return function () { copy.forEach(function (r) { upsert(S[name], key, r); }); };
+}
+/**
+ * o = { key, label, send(): Promise, local(): đổi trước trên màn hình và trả về hàm hoàn nguyên (không bắt buộc), done(kết quả) }.
+ * Phải đọc dữ liệu form trước khi gọi: form bị gỡ khỏi trang ngay.
+ */
+function sendForm(o) {
+  var box = $('modal'), note = box.querySelector('.save-error');
+  if (note) note.remove();
+  var draft = { label: o.label, cls: box.className, nodes: [].slice.call(box.childNodes) };
+  draft.nodes.forEach(function (n) { box.removeChild(n); });
+  closeModal();
+  var undo = o.local ? o.local() : null;
+  if (undo) { S.monthly = null; renderAll(); }
+  inTurn(o.key, o.send).then(o.done, function (e) {
+    if (undo) { undo(); renderAll(); }
+    draft.error = String(e);
+    if ($('overlay').classList.contains('open') || !$('lockScreen').hidden) { FAILED.push(draft); showFailed(); }
+    else reopenForm(draft);
+    toast('Chưa lưu được ' + o.label + ': ' + e, true);
+    syncNow(); // lấy lại số liệu thật trên server
+  }).catch(function (e) { console.error(e); toast('Đã lưu nhưng chưa hiện được, bấm ↻ Tải lại. ' + e, true); });
+}
+function reopenForm(d) {
+  var box = $('modal');
+  box.innerHTML = ''; box.className = d.cls; delete box.dataset.order;
+  d.nodes.forEach(function (n) { box.appendChild(n); });
+  var f = box.querySelector('form'), note = document.createElement('div');
+  note.className = 'save-error'; note.textContent = '⚠ Chưa lưu được: ' + d.error;
+  if (f) f.parentNode.insertBefore(note, f);
+  $('overlay').classList.add('open');
+  if ($('lines')) calcOrder();
+}
+/** Form lưu lỗi trong lúc đang mở form khác: để ở đầu trang, bấm để mở lại. */
+var FAILED = [];
+function showFailed() {
+  $('failBar').innerHTML = FAILED.map(function (d, i) {
+    return '<div class="license-bar" onclick="openFailed(' + i + ')">⚠ Chưa lưu được ' + esc(d.label) + ': ' + esc(d.error) + ' — <u>bấm để mở lại</u></div>';
+  }).join('');
+}
+function openFailed(i) { var d = FAILED.splice(i, 1)[0]; showFailed(); if (d) reopenForm(d); }
+/** Xóa: ẩn dòng ngay, server từ chối thì hiện lại. */
+function sendDelete(name, key, id, fn, label) {
+  var i = S[name].findIndex(function (x) { return x[key] === id; }), row = S[name][i];
+  S[name] = S[name].filter(function (x) { return x[key] !== id; }); S.monthly = null; renderAll();
+  inTurn(name + ':' + id, function () { return api(fn, id); }).then(function () { toast('Đã xóa ' + label); }, function (e) {
+    if (!S[name].some(function (x) { return x[key] === id; })) S[name].splice(Math.min(i, S[name].length), 0, row);
+    S.monthly = null; renderAll(); toast(e, true);
+  });
+}
+/** Trừ tiền vào các dòng còn nợ, cũ nhất trước (cùng quy tắc với server). paid: tên cột số đã trả. */
+function payRows(rows, amount, paid) {
+  rows.forEach(function (r) {
+    var pay = Math.min(amount, num(r.ConNo)); amount -= pay;
+    if (pay <= 0) return;
+    r[paid] = num(r[paid]) + pay; r.ConNo = num(r.ConNo) - pay;
+    if (paid === 'DaThu') r.ThanhToan = S.payStatuses[r.ConNo > 0 ? 1 : 2];
+  });
+}
+/** Chi tiết đơn đang mở thì vẽ lại với số liệu mới (trừ khi đang gõ dở ghi chú). */
+function refreshDetail(ma) {
+  var o = S.orders.find(function (x) { return x.MaDH === ma; });
+  if (!o || !$('overlay').classList.contains('open') || $('modal').dataset.order !== ma) return;
+  if ($('f') && $('f').GhiChu && $('f').GhiChu.value !== String(o.GhiChu || '')) return;
+  var y = $('overlay').scrollTop; openOrderDetail(ma);
+  setTimeout(function () { $('overlay').scrollTop = y; }, 0);
 }
 
 /* ================= Tải dữ liệu ================= */
@@ -837,7 +925,7 @@ document.addEventListener('visibilitychange', function () {
   if (!document.hidden && lastSync && Date.now() - lastSync > 300000 && $('lockScreen').hidden && !writing) syncNow();
 });
 // Đóng trang khi đang lưu: trình duyệt hỏi lại
-window.addEventListener('beforeunload', function (e) { if (writing) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', function (e) { if (writing || FAILED.length) { e.preventDefault(); e.returnValue = ''; } });
 
 function boot() {
   var saved = savedData();
@@ -1300,17 +1388,23 @@ function openProductForm(ma) {
 function submitProduct(btn, isEdit) {
   var data = formData($('f'));
   if (!data.TenSP.trim()) return toast('Vui lòng nhập tên sản phẩm', true);
-  busy(btn, true);
-  api('saveProduct', data).then(function (p) {
-    upsert(S.products, 'MaSP', p); closeModal(); renderAll(); toast('Đã lưu sản phẩm ' + p.MaSP);
-  }).catch(function (e) { toast(e, true); busy(btn, false); });
+  var old = isEdit && product(data.MaSP);
+  sendForm({
+    key: old ? 'products:' + data.MaSP : 'new-product', label: 'sản phẩm ' + data.TenSP,
+    send: function () { return api('saveProduct', data); },
+    local: old && function () {
+      var undo = keepRows('products', 'MaSP', [old]);
+      upsert(S.products, 'MaSP', Object.assign({}, old, { TenSP: data.TenSP, DanhMuc: data.DanhMuc, DonVi: data.DonVi, GhiChu: data.GhiChu,
+        GiaNhap: Number(data.GiaNhap) || 0, GiaBan: Number(data.GiaBan) || 0, TonKho: Number(data.TonKho) || 0, TonToiThieu: data.TonToiThieu, HanSuDung: data.HanSuDung }));
+      return undo;
+    },
+    done: function (p) { upsert(S.products, 'MaSP', p); renderAll(); toast('Đã lưu sản phẩm ' + p.MaSP); },
+  });
 }
 function removeProduct(ma) {
   var p = product(ma);
   if (!confirm('Xóa sản phẩm "' + p.TenSP + '"? Lịch sử đơn hàng vẫn được giữ.')) return;
-  api('deleteProduct', ma).then(function () {
-    S.products = S.products.filter(function (x) { return x.MaSP !== ma; }); renderAll(); toast('Đã xóa sản phẩm');
-  }).catch(function (e) { toast(e, true); });
+  sendDelete('products', 'MaSP', ma, 'deleteProduct', 'sản phẩm ' + p.TenSP);
 }
 
 /* ================= Khách hàng & công nợ khách ================= */
@@ -1402,17 +1496,20 @@ function openCustomerForm(ma) {
 function submitCustomer(btn) {
   var data = formData($('f'));
   if (!data.TenKH.trim()) return toast('Vui lòng nhập tên khách hàng', true);
-  busy(btn, true);
-  api('saveCustomer', data).then(function (c) {
-    upsert(S.customers, 'MaKH', c); closeModal(); renderAll(); toast('Đã lưu khách hàng ' + c.MaKH);
-  }).catch(function (e) { toast(e, true); busy(btn, false); });
+  var old = data.MaKH && S.customers.find(function (x) { return x.MaKH === data.MaKH; });
+  sendForm({
+    key: old ? 'customers:' + data.MaKH : 'new-customer', label: 'khách hàng ' + data.TenKH,
+    send: function () { return api('saveCustomer', data); },
+    local: old && function () {
+      var undo = keepRows('customers', 'MaKH', [old]); upsert(S.customers, 'MaKH', Object.assign({}, old, data)); return undo;
+    },
+    done: function (c) { upsert(S.customers, 'MaKH', c); renderAll(); toast('Đã lưu khách hàng ' + c.MaKH); },
+  });
 }
 function removeCustomer(ma) {
   var c = S.customers.find(function (x) { return x.MaKH === ma; });
   if (!confirm('Xóa khách hàng "' + c.TenKH + '"? Các đơn hàng cũ vẫn được giữ.')) return;
-  api('deleteCustomer', ma).then(function () {
-    S.customers = S.customers.filter(function (x) { return x.MaKH !== ma; }); renderAll(); toast('Đã xóa khách hàng');
-  }).catch(function (e) { toast(e, true); });
+  sendDelete('customers', 'MaKH', ma, 'deleteCustomer', 'khách hàng ' + c.TenKH);
 }
 /** Thu nợ khách: số tiền được trừ dần vào các đơn còn nợ cũ nhất trước. */
 function openCollectForm(maKH) {
@@ -1433,14 +1530,20 @@ function openCollectForm(maKH) {
     '<button class="btn" onclick="closeModal()">Hủy</button><button class="btn primary" onclick="submitCollect(this)">Thu tiền</button>'), true);
 }
 function submitCollect(btn) {
-  var data = formData($('f'));
-  if (num(data.SoTien) <= 0) return toast('Nhập số tiền thu', true);
-  busy(btn, true);
-  api('recordCustomerPayment', data).then(function (r) {
-    closeModal();
-    toast('Đã thu ' + money(total(r.receipts, function (x) { return num(x.SoTien); })) + ' (' + r.receipts.length + ' phiếu thu)');
-    applyReceipts(r);
-  }).catch(function (e) { toast(e, true); busy(btn, false); });
+  var data = formData($('f')), amt = num(data.SoTien);
+  if (amt <= 0) return toast('Nhập số tiền thu', true);
+  var rows = S.orders.filter(function (o) { return o.MaKH === data.MaKH && num(o.ConNo) > 0; })
+    .sort(function (a, b) { return new Date(a.NgayDat) - new Date(b.NgayDat); });
+  if (amt > total(rows, function (o) { return num(o.ConNo); })) return toast('Số tiền thu lớn hơn số còn nợ', true);
+  sendForm({
+    key: 'pay:' + data.MaKH, label: 'phiếu thu ' + money(amt),
+    send: function () { return api('recordCustomerPayment', data); },
+    local: function () { var undo = keepRows('orders', 'MaDH', rows); payRows(rows, amt, 'DaThu'); return undo; },
+    done: function (r) {
+      toast('Đã thu ' + money(total(r.receipts, function (x) { return num(x.SoTien); })) + ' (' + r.receipts.length + ' phiếu thu)');
+      applyReceipts(r);
+    },
+  });
 }
 
 /** Cập nhật đơn và phiếu thu sau khi thu tiền (server trả về đúng những dòng vừa đổi). */
@@ -1541,20 +1644,23 @@ function setOrderStatus(ma, st, btn, inDetail) {
       (num(o.DaThu) > 0 ? ' Khách đã trả ' + money(o.DaThu) + ', bạn cần hoàn tiền cho khách.' : ''))) return;
   if (wasCancelled && !confirm('Khôi phục đơn ' + ma + ' sang "' + st + '"? Hàng sẽ bị trừ lại khỏi kho.')) return;
   if (wasCancelled === isCancelled) return moveStatus(o, st, inDetail);
-  busy(btn, true);
-  statusTurn(ma, function () { return api('updateOrder', ma, { TrangThai: st }); }).then(function (r) {
+  // Hủy / khôi phục: đổi trạng thái, công nợ và tồn kho trên màn hình ngay, server ghi ngầm
+  var lines = S.items ? S.items.filter(function (i) { return i.MaDH === ma && product(i.MaSP); }) : [], early = !!S.items;
+  var undoOrder = keepRows('orders', 'MaDH', [o]);
+  var undoStock = keepRows('products', 'MaSP', lines.map(function (i) { return product(i.MaSP); }));
+  o.TrangThai = st; o.ConNo = isCancelled ? 0 : Math.max(0, num(o.TongTien) - num(o.DaThu));
+  lines.forEach(function (i) { var p = product(i.MaSP); p.TonKho = num(p.TonKho) + (isCancelled ? 1 : -1) * num(i.SoLuong); });
+  S.monthly = null; renderAll();
+  if (inDetail) openOrderDetail(ma);
+  inTurn('orders:' + ma, function () { return api('updateOrder', ma, { TrangThai: st }); }).then(function (r) {
     statusToast(ma, st, r);
-    (r.restocked || []).forEach(function (x) { var p = product(x.MaSP); if (p) p.TonKho = num(p.TonKho) + x.SoLuong; });
+    if (!early) (r.restocked || []).forEach(function (x) { var p = product(x.MaSP); if (p) p.TonKho = num(p.TonKho) + x.SoLuong; });
     delete r.refund; delete r.restocked; delete r.missing; upsert(S.orders, 'MaDH', r); renderAll();
-    if (inDetail && $('overlay').classList.contains('open')) openOrderDetail(ma);
-  }).catch(function (e) { toast(e, true); busy(btn, false); });
-}
-// Các lần đổi trạng thái của cùng một đơn gửi lần lượt, để server nhận đúng thứ tự bấm
-var statusQueue = {};
-function statusTurn(ma, send) {
-  var run = (statusQueue[ma] || Promise.resolve()).then(send);
-  statusQueue[ma] = run.catch(function () { /* lần sau vẫn gửi */ });
-  return run;
+  }, function (e) {
+    undoOrder(); undoStock(); renderAll(); refreshDetail(ma);
+    toast('Chưa lưu được trạng thái đơn ' + ma + ': ' + e, true);
+    syncNow();
+  });
 }
 /** Chuyển trạng thái không ảnh hưởng kho: đổi trên màn hình ngay, lưu ngầm; lưu lỗi thì trả lại như cũ. */
 function moveStatus(o, st, inDetail) {
@@ -1566,9 +1672,10 @@ function moveStatus(o, st, inDetail) {
   };
   show(st); toast('Đơn ' + ma + ': ' + st);
   if (inDetail) openOrderDetail(ma);
-  statusTurn(ma, function () { return api('updateOrder', ma, { TrangThai: st }); }).catch(function (e) {
+  inTurn('orders:' + ma, function () { return api('updateOrder', ma, { TrangThai: st }); }).catch(function (e) {
     var cur = S.orders.find(function (x) { return x.MaDH === ma; });
     if (cur && cur.TrangThai === st) show(old);
+    refreshDetail(ma);
     toast('Chưa lưu được trạng thái đơn ' + ma + ': ' + e, true);
     syncNow(); // lấy lại trạng thái thật trên server
   });
@@ -1691,25 +1798,35 @@ function submitOrder(btn) {
   if (!data.TenKH.trim()) return toast('Vui lòng nhập tên khách hàng', true);
   if (!data.items.length) return toast('Vui lòng chọn ít nhất 1 sản phẩm', true);
   if (S.orderProblems.length) return toast('Chưa tạo được đơn:\n' + S.orderProblems.join('\n'), true);
-  busy(btn, true);
-  api('createOrder', data).then(function (r) {
-    var ma = r.order.MaDH, low = r.lowStock || [];
-    upsert(S.orders, 'MaDH', r.order);
-    if (r.items) {
-      if (S.items) S.items = S.items.concat(r.items);
-      r.products.forEach(function (p) { upsert(S.products, 'MaSP', p); });
-      if (r.customer) upsert(S.customers, 'MaKH', r.customer);
-      if (r.receipt) upsert(S.receipts, 'MaPT', r.receipt);
-      low = r.products.filter(function (p) { return num(p.TonKho) <= minStock(p); });
-    }
-    closeModal(); renderAll();
-    var msg = 'Đã tạo đơn ' + ma + (r.order.ConNo > 0 ? ' · khách còn nợ ' + money(r.order.ConNo) : '');
-    if (low.length) msg += '\n⚠ Cần nhập hàng: ' + low.map(function (p) { return p.TenSP + ' (còn ' + p.TonKho + ')'; }).join(', ');
-    toast(msg, low.length ? 'warn' : false);
-    if (!r.items) syncNow(); // Code.gs bản cũ chỉ trả về đơn: lấy tồn kho, khách mới, phiếu thu ở lần cập nhật ngầm
-    // Đơn còn nợ và đã cấu hình tài khoản: hiện luôn QR của đơn để gửi/cho khách quét
-    if (bankReady() && orderQrDue(r.order)) openOrderQr(ma);
-  }).catch(function (e) { toast(e, true); busy(btn, false); calcOrder(); });
+  sendForm({
+    key: 'new-order', label: 'đơn của ' + data.TenKH,
+    send: function () { return api('createOrder', data); },
+    // Trừ kho trên màn hình ngay để đơn kế tiếp không bán quá số còn lại
+    local: function () {
+      var ps = data.items.map(function (i) { return product(i.MaSP); }).filter(Boolean), undo = keepRows('products', 'MaSP', ps);
+      data.items.forEach(function (i) { var p = product(i.MaSP); if (p) p.TonKho = num(p.TonKho) - num(i.SoLuong); });
+      return undo;
+    },
+    done: orderCreated,
+  });
+}
+function orderCreated(r) {
+  var ma = r.order.MaDH, low = r.lowStock || [];
+  upsert(S.orders, 'MaDH', r.order);
+  if (r.items) {
+    if (S.items) S.items = S.items.concat(r.items);
+    r.products.forEach(function (p) { upsert(S.products, 'MaSP', p); });
+    if (r.customer) upsert(S.customers, 'MaKH', r.customer);
+    if (r.receipt) upsert(S.receipts, 'MaPT', r.receipt);
+    low = r.products.filter(function (p) { return num(p.TonKho) <= minStock(p); });
+  }
+  renderAll();
+  var msg = 'Đã tạo đơn ' + ma + (r.order.ConNo > 0 ? ' · khách còn nợ ' + money(r.order.ConNo) : '');
+  if (low.length) msg += '\n⚠ Cần nhập hàng: ' + low.map(function (p) { return p.TenSP + ' (còn ' + p.TonKho + ')'; }).join(', ');
+  toast(msg, low.length ? 'warn' : false);
+  if (!r.items) syncNow(); // Code.gs bản cũ chỉ trả về đơn: lấy tồn kho, khách mới, phiếu thu ở lần cập nhật ngầm
+  // Đơn còn nợ và đã cấu hình tài khoản: hiện luôn QR của đơn, trừ khi người dùng đã mở form khác
+  if (!$('overlay').classList.contains('open') && bankReady() && orderQrDue(r.order)) openOrderQr(ma);
 }
 
 /** Chi tiết đơn: có sẵn trên trình duyệt thì mở ngay, không hỏi server. */
@@ -1753,6 +1870,7 @@ function openOrderDetail(ma) {
       '<button class="btn" onclick="printOrder(\'' + esc(ma) + '\')">🖨 In phiếu</button><span style="flex:1"></span>' +
       '<button class="btn" onclick="closeModal()">Đóng</button><button class="btn primary" onclick="submitOrderUpdate(this,\'' + esc(ma) + '\')">Lưu ghi chú</button>');
     $('modal').dataset.items = JSON.stringify(items);
+    $('modal').dataset.order = ma;
   }).catch(function (e) { toast(e, true); closeModal(); });
 }
 /* ================= Mã QR thanh toán (VietQR) ================= */
@@ -1859,24 +1977,32 @@ function submitBankSettings(btn) {
 }
 
 function collectOrder(btn, ma) {
-  var amt = num($('payAmount').value);
+  var amt = num($('payAmount').value), method = $('payMethod').value, o = S.orders.find(function (x) { return x.MaDH === ma; });
   if (amt <= 0) return toast('Nhập số tiền thu', true);
-  busy(btn, true);
-  api('recordCustomerPayment', { MaDH: ma, SoTien: amt, HinhThuc: $('payMethod').value })
-    .then(function (r) { toast('Đã thu ' + money(amt) + ' cho đơn ' + ma); applyReceipts(r); openOrderDetail(ma); })
-    .catch(function (e) { toast(e, true); busy(btn, false); });
+  if (amt > num(o.ConNo)) return toast('Số tiền thu lớn hơn số còn nợ', true);
+  var undo = keepRows('orders', 'MaDH', [o]);
+  payRows([o], amt, 'DaThu'); S.monthly = null; renderAll(); openOrderDetail(ma);
+  inTurn('pay:' + o.MaKH, function () { return api('recordCustomerPayment', { MaDH: ma, SoTien: amt, HinhThuc: method }); }).then(function (r) {
+    toast('Đã thu ' + money(amt) + ' cho đơn ' + ma); applyReceipts(r); refreshDetail(ma);
+  }, function (e) {
+    undo(); renderAll(); refreshDetail(ma);
+    toast('Chưa lưu được phiếu thu ' + money(amt) + ' của đơn ' + ma + ': ' + e, true);
+    syncNow();
+  });
 }
 function submitOrderUpdate(btn, ma) {
   // Chỉ lưu ghi chú; trạng thái đổi bằng thanh nút trạng thái (setOrderStatus)
-  busy(btn, true);
-  api('updateOrder', ma, { GhiChu: formData($('f')).GhiChu }).then(function (r) {
-    delete r.refund; delete r.restocked; delete r.missing;
-    upsert(S.orders, 'MaDH', r); closeModal(); renderAll(); toast('Đã lưu ghi chú đơn ' + ma);
-  }).catch(function (e) { toast(e, true); busy(btn, false); });
+  var note = formData($('f')).GhiChu, o = S.orders.find(function (x) { return x.MaDH === ma; });
+  sendForm({
+    key: 'orders:' + ma, label: 'ghi chú đơn ' + ma,
+    send: function () { return api('updateOrder', ma, { GhiChu: note }); },
+    local: function () { var undo = keepRows('orders', 'MaDH', [o]); o.GhiChu = note; return undo; },
+    done: function () { toast('Đã lưu ghi chú đơn ' + ma); },
+  });
 }
 function printOrder(ma) {
   var o = S.orders.find(function (x) { return x.MaDH === ma; });
-  var items = JSON.parse($('modal').dataset.items || '[]');
+  var items = S.items ? S.items.filter(function (i) { return i.MaDH === ma; }) : JSON.parse($('modal').dataset.items || '[]');
   var w = window.open('', '_blank');
   if (!w) return toast('Trình duyệt đã chặn cửa sổ in', true);
   w.document.write('<html><head><meta charset="utf-8"><title>Phiếu ' + esc(ma) + '</title><style>body{font-family:sans-serif;padding:24px;max-width:700px;margin:auto}' +
@@ -2007,14 +2133,17 @@ function submitImport(btn) {
   if (num(data.SoLuong) <= 0) return toast('Số lượng phải lớn hơn 0', true);
   if (paid > tot) return toast('Số tiền trả lớn hơn tiền hàng', true);
   if (paid < tot && !data.NhaCungCap.trim()) return toast('Nhập hàng ghi nợ phải có tên nhà cung cấp', true);
-  busy(btn, true);
-  api('importStock', data).then(function (r) {
-    S.imports.push(r.entry); upsert(S.products, 'MaSP', r.product);
-    if (r.supplier) S.suppliers.push(r.supplier);
-    if (r.payout) S.payouts.push(r.payout);
-    closeModal(); renderAll(); refreshReport();
-    toast('Đã nhập ' + r.entry.SoLuong + ' × ' + r.entry.TenSP + (r.entry.ConNo > 0 ? ' · ghi nợ ' + money(r.entry.ConNo) : ''));
-  }).catch(function (e) { toast(e, true); busy(btn, false); });
+  sendForm({
+    key: 'new-import', label: 'phiếu nhập kho',
+    send: function () { return api('importStock', data); },
+    done: function (r) {
+      upsert(S.imports, 'MaPN', r.entry); upsert(S.products, 'MaSP', r.product);
+      if (r.supplier) upsert(S.suppliers, 'MaNCC', r.supplier);
+      if (r.payout) upsert(S.payouts, 'MaPC', r.payout);
+      renderAll(); if (!S.items) refreshReport();
+      toast('Đã nhập ' + r.entry.SoLuong + ' × ' + r.entry.TenSP + (r.entry.ConNo > 0 ? ' · ghi nợ ' + money(r.entry.ConNo) : ''));
+    },
+  });
 }
 function openExpiryForm(maPN) {
   var e = S.imports.find(function (x) { return x.MaPN === maPN; });
@@ -2025,10 +2154,13 @@ function openExpiryForm(maPN) {
     '<button class="btn" onclick="closeModal()">Hủy</button><button class="btn primary" onclick="submitExpiry(this,\'' + esc(maPN) + '\')">Lưu</button>'));
 }
 function submitExpiry(btn, maPN) {
-  busy(btn, true);
-  api('updateImportExpiry', maPN, $('f').HanSuDung.value).then(function (e) {
-    upsert(S.imports, 'MaPN', e); closeModal(); renderAll(); toast('Đã lưu hạn sử dụng lô ' + maPN);
-  }).catch(function (err) { toast(err, true); busy(btn, false); });
+  var day = $('f').HanSuDung.value, e = S.imports.find(function (x) { return x.MaPN === maPN; });
+  sendForm({
+    key: 'imports:' + maPN, label: 'hạn sử dụng lô ' + maPN,
+    send: function () { return api('updateImportExpiry', maPN, day); },
+    local: function () { var undo = keepRows('imports', 'MaPN', [e]); e.HanSuDung = day; return undo; },
+    done: function (r) { upsert(S.imports, 'MaPN', r); renderAll(); toast('Đã lưu hạn sử dụng lô ' + maPN); },
+  });
 }
 function openSupplierForm(ma) {
   var s = ma ? S.suppliers.find(function (x) { return x.MaNCC === ma; }) : {};
@@ -2043,17 +2175,20 @@ function openSupplierForm(ma) {
 function submitSupplier(btn) {
   var data = formData($('f'));
   if (!data.TenNCC.trim()) return toast('Vui lòng nhập tên nhà cung cấp', true);
-  busy(btn, true);
-  api('saveSupplier', data).then(function (s) {
-    upsert(S.suppliers, 'MaNCC', s); closeModal(); renderAll(); toast('Đã lưu nhà cung cấp ' + s.MaNCC);
-  }).catch(function (e) { toast(e, true); busy(btn, false); });
+  var old = data.MaNCC && S.suppliers.find(function (x) { return x.MaNCC === data.MaNCC; });
+  sendForm({
+    key: old ? 'suppliers:' + data.MaNCC : 'new-supplier', label: 'nhà cung cấp ' + data.TenNCC,
+    send: function () { return api('saveSupplier', data); },
+    local: old && function () {
+      var undo = keepRows('suppliers', 'MaNCC', [old]); upsert(S.suppliers, 'MaNCC', Object.assign({}, old, data)); return undo;
+    },
+    done: function (s) { upsert(S.suppliers, 'MaNCC', s); renderAll(); toast('Đã lưu nhà cung cấp ' + s.MaNCC); },
+  });
 }
 function removeSupplier(ma) {
   var s = S.suppliers.find(function (x) { return x.MaNCC === ma; });
   if (!confirm('Xóa nhà cung cấp "' + s.TenNCC + '"? Các phiếu nhập cũ vẫn được giữ.')) return;
-  api('deleteSupplier', ma).then(function () {
-    S.suppliers = S.suppliers.filter(function (x) { return x.MaNCC !== ma; }); renderAll(); toast('Đã xóa nhà cung cấp');
-  }).catch(function (e) { toast(e, true); });
+  sendDelete('suppliers', 'MaNCC', ma, 'deleteSupplier', 'nhà cung cấp ' + s.TenNCC);
 }
 /** Trả nợ nhà cung cấp: cho một phiếu nhập, hoặc trừ dần vào các phiếu cũ nhất trước. */
 function openSupplierPay(maNCC, maPN) {
@@ -2075,16 +2210,22 @@ function openSupplierPay(maNCC, maPN) {
     '<button class="btn" onclick="closeModal()">Hủy</button><button class="btn primary" onclick="submitSupplierPay(this)">Trả tiền</button>'), true);
 }
 function submitSupplierPay(btn) {
-  var data = formData($('f'));
-  if (num(data.SoTien) <= 0) return toast('Nhập số tiền trả', true);
-  busy(btn, true);
-  api('recordSupplierPayment', data).then(function (r) {
-    closeModal();
-    toast('Đã trả ' + money(total(r.payouts, function (x) { return num(x.SoTien); })) + ' (' + r.payouts.length + ' phiếu chi)');
-    r.imports.forEach(function (x) { upsert(S.imports, 'MaPN', x); });
-    r.payouts.forEach(function (x) { upsert(S.payouts, 'MaPC', x); });
-    renderAll();
-  }).catch(function (e) { toast(e, true); busy(btn, false); });
+  var data = formData($('f')), amt = num(data.SoTien);
+  if (amt <= 0) return toast('Nhập số tiền trả', true);
+  var rows = S.imports.filter(function (e) { return e.MaNCC === data.MaNCC && num(e.ConNo) > 0 && (!data.MaPN || e.MaPN === data.MaPN); })
+    .sort(function (a, b) { return new Date(a.NgayNhap) - new Date(b.NgayNhap); });
+  if (amt > total(rows, function (e) { return num(e.ConNo); })) return toast('Số tiền trả lớn hơn số còn nợ', true);
+  sendForm({
+    key: 'pay:' + data.MaNCC, label: 'phiếu chi ' + money(amt),
+    send: function () { return api('recordSupplierPayment', data); },
+    local: function () { var undo = keepRows('imports', 'MaPN', rows); payRows(rows, amt, 'DaTra'); return undo; },
+    done: function (r) {
+      toast('Đã trả ' + money(total(r.payouts, function (x) { return num(x.SoTien); })) + ' (' + r.payouts.length + ' phiếu chi)');
+      r.imports.forEach(function (x) { upsert(S.imports, 'MaPN', x); });
+      r.payouts.forEach(function (x) { upsert(S.payouts, 'MaPC', x); });
+      renderAll();
+    },
+  });
 }
 
 /* ================= Cài đặt cảnh báo tồn kho ================= */
