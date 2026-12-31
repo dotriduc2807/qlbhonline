@@ -70,14 +70,9 @@
   .x { background: none; border: 0; font-size: 22px; cursor: pointer; color: var(--muted); line-height: 1; }
   .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   /* Ô chọn có danh sách (gõ tự do hoặc bấm ▾ để chọn) */
-  /* Phân trang */
-  .pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px;
-    border-top: 1px solid var(--line); font-size: 13.5px; }
-  .pager .pages { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .pager .pages button { min-width: 34px; }
-  .pager .pages button.current { background: var(--primary); border-color: var(--primary); color: #fff; }
-  .pager .gap { padding: 0 4px; color: var(--muted); }
-  .pager select { width: auto; padding: 5px 8px; }
+  /* Cuối danh sách: số dòng đã hiện, tự tải thêm khi cuộn tới */
+  .more { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 12px;
+    border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); }
   /* Nhóm đơn theo ngày / khách hàng */
   tr.group-row td { background: #f3f4f6; font-weight: 650; padding-top: 9px; padding-bottom: 9px; white-space: normal; }
   tr.group-row .muted { font-weight: 400; }
@@ -245,7 +240,7 @@
     table.list tr.group-row { background: none; border: 0; padding: 10px 2px 4px; margin: 0; }
     table.list tr.group-row td { display: block; background: none; text-align: left; padding: 0; }
     table.list tr.group-row td::before { display: none; }
-    .pager { border-top: 0; padding: 6px 0 12px; }
+    .more { border-top: 0; padding: 6px 0 12px; }
     .cust-stats { grid-template-columns: 1fr 1fr; }
     table.list td[data-label=""]::before { display: none; }
     table.list td:first-child { font-weight: 650; }
@@ -610,14 +605,18 @@ function options(list, selected) {
 function table(headers, rows, emptyText, compact) {
   if (!rows.length) return '<div class="empty">' + (emptyText || 'Chưa có dữ liệu') + '</div>';
   var labels = headers.map(function (h) { return esc(h.replace(/^#/, '')); });
-  var body = rows.map(function (r) {
-    var i = 0;
-    return r.replace(/<td/g, function () { return '<td data-label="' + (labels[i++] || '') + '"'; });
-  });
   return '<table class="' + (compact ? 'compact' : 'list') + '"><thead><tr>' + headers.map(function (h, i) {
     var cls = h.charAt(0) === '#' ? ' class="num"' : '';
     return '<th' + cls + '>' + labels[i] + '</th>';
-  }).join('') + '</tr></thead><tbody>' + body.join('') + '</tbody></table>';
+  }).join('') + '</tr></thead><tbody>' + labelCells(headers, rows) + '</tbody></table>';
+}
+/** Gắn tên cột vào từng ô (trên điện thoại bảng hiện thành thẻ, mỗi ô kèm tên cột). */
+function labelCells(headers, rows) {
+  var labels = headers.map(function (h) { return esc(h.replace(/^#/, '')); });
+  return rows.map(function (r) {
+    var i = 0;
+    return r.replace(/<td/g, function () { return '<td data-label="' + (labels[i++] || '') + '"'; });
+  }).join('');
 }
 /* ----- Cách nhóm danh sách: mặc định nhóm đơn theo ngày, phiếu nhập theo nhà cung cấp; nhớ lựa chọn trên trình duyệt ----- */
 ['orderGroup', 'importGroup'].forEach(function (id) {
@@ -627,65 +626,51 @@ function table(headers, rows, emptyText, compact) {
   sel.addEventListener('change', function () { try { localStorage.setItem(key, sel.value); } catch (e) { /* bỏ qua */ } });
 });
 
-/* ----- Phân trang: chỉ vẽ các dòng của trang đang xem, danh sách dài vẫn nhanh ----- */
-var PAGE_SIZES = [20, 50, 100];
-var PAGES = {};    // key -> { page, sig }
-var PAGE_RENDER = {}; // key -> hàm vẽ lại danh sách đó
-function pageSize() {
-  var n = 0;
-  try { n = Number(localStorage.getItem('qlbh.pageSize')); } catch (e) { /* bỏ qua */ }
-  return PAGE_SIZES.indexOf(n) >= 0 ? n : PAGE_SIZES[0];
-}
+/* ----- Danh sách tải dần (lazy load): vẽ trước một ít dòng, cuộn gần tới cuối thì nối thêm ----- */
+var LAZY_STEP = 30;
+var LISTS = {}; // key -> { el, headers, rows, rowHtml, sig, shown }
 /**
- * Cắt danh sách theo trang. sig = chuỗi mô tả bộ lọc hiện tại: đổi bộ lọc / từ khóa thì về trang 1.
- * Trả về { rows: các dòng của trang, pager: HTML thanh chuyển trang ('' nếu chỉ có 1 trang) }.
+ * Vẽ danh sách vào phần tử el. rowHtml(dòng, vị trí, rows) trả về HTML một dòng (kèm dòng tiêu đề nhóm nếu có);
+ * chỉ được gọi cho dòng sắp hiện. sig = chuỗi mô tả bộ lọc: đổi bộ lọc / từ khóa thì về đầu danh sách,
+ * còn vẽ lại vì dữ liệu đổi thì giữ nguyên số dòng đang hiện (không bị nhảy vị trí cuộn).
  */
-function paginate(key, rows, sig, render) {
-  if (render) PAGE_RENDER[key] = render;
-  var st = PAGES[key] || (PAGES[key] = { page: 1, sig: sig });
-  if (st.sig !== sig) { st.page = 1; st.sig = sig; }
-  var size = pageSize(), pages = Math.max(1, Math.ceil(rows.length / size));
-  if (st.page > pages) st.page = pages;
-  var start = (st.page - 1) * size;
-  return { rows: rows.slice(start, start + size), pager: pagerHtml(key, st.page, pages, start, rows.length, size) };
+function lazyList(key, el, headers, rows, sig, rowHtml, emptyText) {
+  var old = LISTS[key], l = LISTS[key] = { el: el, headers: headers, rows: rows, rowHtml: rowHtml, sig: sig, shown: LAZY_STEP };
+  if (old && old.sig === sig) l.shown = Math.max(LAZY_STEP, old.shown);
+  l.shown = Math.min(l.shown, rows.length);
+  el.innerHTML = table(headers, lazyRows(l, 0, l.shown), emptyText) + (rows.length > LAZY_STEP ? '<div class="more" data-lazy="' + key + '"></div>' : '');
+  if (old && old.sig !== sig && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' });
+  lazyFoot(key);
 }
-function pagerHtml(key, page, pages, start, count, size) {
-  if (count <= PAGE_SIZES[0]) return '';
-  var btn = function (n, label) {
-    return '<button type="button" class="btn sm"' +
-      (n < 1 || n > pages ? ' disabled' : ' onclick="goPage(\'' + key + '\',' + n + ')"') + '>' + label + '</button>';
-  };
-  // Số trang gọn: 1 … 4 5 6 … 10
-  var nums = [], last = 0;
-  for (var i = 1; i <= pages; i++) {
-    if (i === 1 || i === pages || Math.abs(i - page) <= 1) {
-      if (i - last > 1) nums.push('<span class="gap">…</span>');
-      nums.push(i === page ? '<button type="button" class="btn sm current" disabled>' + i + '</button>' : btn(i, i));
-      last = i;
-    }
-  }
-  return '<div class="pager"><span class="muted">' + (start + 1) + '–' + Math.min(start + size, count) + ' / ' + count + '</span>' +
-    '<div class="pages">' + btn(page - 1, '‹ Trước') + nums.join('') + btn(page + 1, 'Sau ›') + '</div>' +
-    '<select onchange="setPageSize(this.value)" title="Số dòng mỗi trang">' + PAGE_SIZES.map(function (n) {
-      return '<option value="' + n + '"' + (n === size ? ' selected' : '') + '>' + n + ' / trang</option>';
-    }).join('') + '</select></div>';
+function lazyRows(l, from, to) {
+  return l.rows.slice(from, to).map(function (x, i) { return l.rowHtml(x, from + i, l.rows); });
 }
-function goPage(key, n) {
-  (PAGES[key] || (PAGES[key] = { sig: '' })).page = n;
-  if (PAGE_RENDER[key]) PAGE_RENDER[key]();
-  var pager = document.querySelector('[data-pager="' + key + '"]');
-  if (pager && pager.getBoundingClientRect().top < 0) pager.scrollIntoView({ block: 'start' });
+function lazyMore(key) {
+  var l = LISTS[key], from = l.shown;
+  if (from >= l.rows.length) return;
+  l.shown = Math.min(from + LAZY_STEP, l.rows.length);
+  l.el.querySelector('tbody').insertAdjacentHTML('beforeend', labelCells(l.headers, lazyRows(l, from, l.shown)));
+  lazyFoot(key);
 }
-function setPageSize(n) {
-  try { localStorage.setItem('qlbh.pageSize', String(n)); } catch (e) { /* bỏ qua */ }
-  Object.keys(PAGES).forEach(function (k) { PAGES[k].page = 1; });
-  Object.keys(PAGE_RENDER).forEach(function (k) { if (k.indexOf('modal:') !== 0) PAGE_RENDER[k](); });
-  if (PAGE_RENDER['modal:cust'] && $('overlay').classList.contains('open') && $('custDetail')) PAGE_RENDER['modal:cust']();
+/** Dòng cuối danh sách. Nút "Xem thêm" dùng cho bàn phím và trình duyệt cũ không hỗ trợ tự tải khi cuộn. */
+function lazyFoot(key) {
+  var l = LISTS[key], foot = l.el.querySelector('[data-lazy]');
+  if (lazyWatch && l.foot) lazyWatch.unobserve(l.foot);
+  l.foot = foot;
+  if (!foot) return;
+  var left = l.rows.length - l.shown;
+  foot.innerHTML = left > 0
+    ? '<span>Đang hiện ' + l.shown + ' / ' + l.rows.length + '</span><button type="button" class="btn sm" onclick="lazyMore(\'' + key + '\')">Xem thêm</button>'
+    : '<span>Đã hiện hết ' + l.rows.length + '</span>' +
+      '<button type="button" class="btn sm" onclick="LISTS[\'' + key + '\'].el.scrollIntoView({ block: \'center\' })">↑ Lên đầu</button>';
+  if (lazyWatch && left > 0) lazyWatch.observe(foot); // theo dõi lại từ đầu: màn hình còn trống thì tải tiếp luôn
 }
-/** Bảng có phân trang: đặt mốc data-pager để cuộn lên đầu bảng khi chuyển trang. */
-function pagedTable(key, headers, p, emptyText) {
-  return '<div data-pager="' + key + '"></div>' + table(headers, p.rows, emptyText) + p.pager;
-}
+// Tải trước khi cuộn tới cuối 600px để không thấy khoảng trống
+var lazyWatch = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
+  entries.forEach(function (e) { if (e.isIntersecting && e.target.isConnected) lazyMore(e.target.dataset.lazy); });
+}, { rootMargin: '600px 0px' }) : null;
+/** Chuyển tab: các danh sách bắt đầu lại từ đầu, không vẽ lại hàng trăm dòng đã cuộn trước đó. */
+function lazyReset() { Object.keys(LISTS).forEach(function (k) { if (k.indexOf('modal:') !== 0) LISTS[k].shown = 0; }); }
 
 var toastTimer;
 /** kind: true = lỗi (đỏ), 'warn' = cảnh báo (vàng), bỏ trống = thông báo thường. */
@@ -707,6 +692,7 @@ $('nav').addEventListener('click', function (e) {
   showTab(b.dataset.tab);
 });
 function showTab(tab) {
+  if (tab !== currentTab()) { lazyReset(); window.scrollTo(0, 0); }
   document.querySelectorAll('#nav button').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
   document.querySelectorAll('main > section').forEach(function (s) { s.hidden = s.id !== 'tab-' + tab; });
   renderAll();
@@ -1270,8 +1256,7 @@ function renderProducts() {
   var rows = S.products.filter(function (p) {
     return (filter !== 'low' || needRestock(p)) && (filter !== 'exp' || expSet[p.MaSP]) && match(q, [p.MaSP, p.TenSP, p.DanhMuc]);
   });
-  var pg = paginate('products', rows, q + '|' + filter, renderProducts);
-  pg.rows = pg.rows.map(function (p) {
+  var rowHtml = function (p) {
     var low = needRestock(p), dflt = p.TonToiThieu === '' || p.TonToiThieu == null;
     return '<tr><td>' + esc(p.MaSP) + '</td><td class="wrap">' + esc(p.TenSP) + '</td><td>' + esc(p.DanhMuc) + '</td><td>' + esc(p.DonVi) +
       '</td><td class="num">' + money(p.GiaNhap) + '</td><td class="num">' + money(p.GiaBan) +
@@ -1280,8 +1265,9 @@ function renderProducts() {
       '</td>' + expiryCell(nearestLot(p)) + '<td class="num actions"><button class="btn sm" onclick="openImportForm(\'' + esc(p.MaSP) + '\')">Nhập</button> ' +
       '<button class="btn sm" onclick="openProductForm(\'' + esc(p.MaSP) + '\')">Sửa</button> ' +
       '<button class="btn sm danger" onclick="removeProduct(\'' + esc(p.MaSP) + '\')">Xóa</button></td></tr>';
-  });
-  $('productsTable').innerHTML = pagedTable('products', ['Mã', 'Tên sản phẩm', 'Danh mục', 'ĐVT', '#Giá nhập', '#Giá bán', '#Tồn kho', '#Tối thiểu', 'Hạn dùng gần nhất', ''], pg, filter === 'low' ? 'Không có sản phẩm nào cần nhập hàng 🎉' : filter === 'exp' ? 'Không có sản phẩm nào sắp hết hạn 🎉' :
+  };
+  lazyList('products', $('productsTable'), ['Mã', 'Tên sản phẩm', 'Danh mục', 'ĐVT', '#Giá nhập', '#Giá bán', '#Tồn kho', '#Tối thiểu', 'Hạn dùng gần nhất', ''], rows, q + '|' + filter, rowHtml,
+    filter === 'low' ? 'Không có sản phẩm nào cần nhập hàng 🎉' : filter === 'exp' ? 'Không có sản phẩm nào sắp hết hạn 🎉' :
     'Chưa có sản phẩm. Bấm “+ Thêm sản phẩm”.');
 }
 var CATEGORIES = ['Quần áo', 'Giày dép', 'Túi xách', 'Phụ kiện', 'Mỹ phẩm', 'Chăm sóc cá nhân', 'Thực phẩm', 'Đồ uống',
@@ -1345,8 +1331,7 @@ function renderCustomers() {
   var debtors = S.customers.filter(function (c) { return debtOf(c) > 0; });
   $('customerSummary').innerHTML = debtors.length
     ? 'Khách còn nợ: <b class="debt">' + money(total(debtors, debtOf)) + '</b> · ' + debtors.length + ' khách' : '';
-  var pg = paginate('customers', rows, q + '|' + onlyDebt, renderCustomers);
-  pg.rows = pg.rows.map(function (c) {
+  var rowHtml = function (c) {
     var s = st[c.MaKH] || { n: 0, total: 0, debt: 0 }, ma = esc(c.MaKH);
     // Bấm vào dòng: xem chi tiết khách và các đơn đã mua
     return '<tr class="clickable" onclick="openCustomerDetail(\'' + ma + '\')"><td>' + ma + '</td><td>' + esc(c.TenKH) + '</td><td>' + esc(c.SDT) +
@@ -1355,8 +1340,8 @@ function renderCustomers() {
       (s.debt > 0 ? '<button class="btn sm primary" onclick="openCollectForm(\'' + ma + '\')">Thu nợ</button> ' : '') +
       '<button class="btn sm" onclick="openCustomerForm(\'' + ma + '\')">Sửa</button> ' +
       '<button class="btn sm danger" onclick="removeCustomer(\'' + ma + '\')">Xóa</button></td></tr>';
-  });
-  $('customersTable').innerHTML = pagedTable('customers', ['Mã', 'Tên khách hàng', 'SĐT', 'Địa chỉ', '#Số đơn', '#Tổng mua', '#Còn nợ', ''], pg,
+  };
+  lazyList('customers', $('customersTable'), ['Mã', 'Tên khách hàng', 'SĐT', 'Địa chỉ', '#Số đơn', '#Tổng mua', '#Còn nợ', ''], rows, q + '|' + onlyDebt, rowHtml,
     onlyDebt ? 'Không có khách nào còn nợ 🎉' : 'Chưa có khách hàng. Khách sẽ được tự thêm khi tạo đơn.');
 }
 /** Chi tiết khách hàng: thông tin, thống kê mua hàng và các đơn đã mua (bấm đơn để xem chi tiết đơn). */
@@ -1370,15 +1355,6 @@ function openCustomerDetail(maKH) {
   var paid = total(valid, function (o) { return num(o.DaThu); });
   var debt = total(orders, function (o) { return num(o.ConNo); });
   var ma = esc(maKH);
-  var render = function () {
-    var pg = paginate('modal:cust', orders, maKH);
-    pg.rows = pg.rows.map(function (o) {
-      return '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + fmtDate(o.NgayDat, true) +
-        '</td><td>' + esc(o.KenhBan) + '</td><td class="num">' + money(o.TongTien) + '</td><td class="wrap">' + payCell(o) +
-        '</td><td>' + badge(o.TrangThai) + '</td></tr>';
-    });
-    $('custOrders').innerHTML = pagedTable('modal:cust', ['Mã đơn', 'Ngày', 'Kênh', '#Tổng tiền', 'Thanh toán', 'Trạng thái'], pg, 'Khách chưa có đơn hàng nào.');
-  };
   openModal(modalShell('Khách hàng: ' + esc(c.TenKH),
     '<div id="custDetail"><div class="kv">' +
     '<div class="k">Mã khách</div><div>' + ma + '</div>' +
@@ -1397,8 +1373,11 @@ function openCustomerDetail(maKH) {
     '<button class="btn" onclick="openCustomerForm(\'' + ma + '\')">Sửa</button>' +
     (debt > 0 ? '<button class="btn" onclick="openCollectForm(\'' + ma + '\')">Thu nợ</button>' : '') +
     '<button class="btn primary" onclick="newOrderFor(\'' + ma + '\')">+ Tạo đơn</button>'), true);
-  PAGE_RENDER['modal:cust'] = render;
-  render();
+  lazyList('modal:cust', $('custOrders'), ['Mã đơn', 'Ngày', 'Kênh', '#Tổng tiền', 'Thanh toán', 'Trạng thái'], orders, maKH, function (o) {
+    return '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + fmtDate(o.NgayDat, true) +
+      '</td><td>' + esc(o.KenhBan) + '</td><td class="num">' + money(o.TongTien) + '</td><td class="wrap">' + payCell(o) +
+      '</td><td>' + badge(o.TrangThai) + '</td></tr>';
+  }, 'Khách chưa có đơn hàng nào.');
 }
 /** Tạo đơn mới với khách đã chọn sẵn. */
 function newOrderFor(maKH) {
@@ -1491,30 +1470,22 @@ function renderOrders() {
     if (group === 'customer') {
       rows = rows.slice().sort(function (a, b) { return groups[keyOf(a)].first - groups[keyOf(b)].first; });
     }
-    rows.forEach(function (o, i) { var g = groups[keyOf(o)]; if (g.start === undefined) g.start = i; });
   }
   var headers = ['Mã đơn', 'Ngày', 'Khách hàng', 'SĐT', 'Kênh', '#Tổng tiền', 'Thanh toán', 'Trạng thái'];
-  var pg = paginate('orders', rows, q + '|' + st + '|' + group, renderOrders);
-  var out = [], prev = null;
-  pg.rows.forEach(function (o, i) {
-    if (keyOf && keyOf(o) !== prev) {
-      prev = keyOf(o);
-      out.push(groupRow(group, groups[prev], headers.length, i === 0 && groups[prev].start < (PAGES.orders.page - 1) * pageSize()));
-    }
-    out.push('<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + fmtDate(o.NgayDat, true) +
+  lazyList('orders', $('ordersTable'), headers, rows, q + '|' + st + '|' + group, function (o, i, all) {
+    var head = keyOf && (i === 0 || keyOf(all[i - 1]) !== keyOf(o)) ? groupRow(group, groups[keyOf(o)], headers.length) : '';
+    return head + '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + fmtDate(o.NgayDat, true) +
       '</td><td>' + esc(o.TenKH) + '</td><td>' + esc(o.SDT) + '</td><td>' + esc(o.KenhBan) + '</td><td class="num">' + money(o.TongTien) +
-      '</td><td class="wrap">' + payCell(o) + '</td><td><span class="st-cell">' + badge(o.TrangThai) + nextStatusBtn(o) + '</span></td></tr>');
-  });
-  pg.rows = out;
-  $('ordersTable').innerHTML = pagedTable('orders', headers, pg, S.orders.length ? 'Không có đơn phù hợp' : 'Chưa có đơn hàng. Bấm “+ Tạo đơn”.');
+      '</td><td class="wrap">' + payCell(o) + '</td><td><span class="st-cell">' + badge(o.TrangThai) + nextStatusBtn(o) + '</span></td></tr>';
+  }, S.orders.length ? 'Không có đơn phù hợp' : 'Chưa có đơn hàng. Bấm “+ Tạo đơn”.');
 }
 var WEEKDAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 function dayKey(v) {
   var d = new Date(v); if (isNaN(d)) return '';
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
-/** Dòng tiêu đề nhóm: ngày (hoặc khách) · số đơn · tổng tiền · còn nợ. cont = nhóm bắt đầu từ trang trước. */
-function groupRow(group, g, cols, cont) {
+/** Dòng tiêu đề nhóm: ngày (hoặc khách) · số đơn · tổng tiền · còn nợ. */
+function groupRow(group, g, cols) {
   var o = g.o, title;
   if (group === 'day') {
     var d = new Date(o.NgayDat), today = dayKey(new Date()), y = new Date(); y.setDate(y.getDate() - 1);
@@ -1523,7 +1494,7 @@ function groupRow(group, g, cols, cont) {
   } else {
     title = '👤 ' + esc(o.TenKH) + (o.SDT ? ' · ' + esc(o.SDT) : '');
   }
-  return '<tr class="group-row"><td colspan="' + cols + '">' + title + (cont ? ' <span class="muted">(tiếp)</span>' : '') +
+  return '<tr class="group-row"><td colspan="' + cols + '">' + title +
     // Tổng tiền không tính đơn hủy: ghi rõ số đơn hủy để "2 đơn · 0 ₫" không gây hiểu nhầm
     '<span class="muted"> · ' + g.n + ' đơn' + (g.cancelled ? ' (' + g.cancelled + ' hủy)' : '') + ' · ' + money(g.total) + (g.debt > 0 ? ' · còn nợ <b class="debt">' + money(g.debt) + '</b>' : '') + '</span>' +
     (group === 'customer' && o.MaKH ? '<button class="btn sm" onclick="openCustomerDetail(\'' + esc(o.MaKH) + '\')">Xem khách</button>' : '') +
@@ -1808,7 +1779,7 @@ function qrUrl(amount, info) {
     '&accountName=' + encodeURIComponent(s.bankAccountName);
 }
 function qrBlock(amount, info) {
-  return '<img class="qr-img" src="' + esc(qrUrl(amount, info)) + '" alt="Mã QR chuyển khoản ' + money(amount) + '"' +
+  return '<img class="qr-img" loading="lazy" src="' + esc(qrUrl(amount, info)) + '" alt="Mã QR chuyển khoản ' + money(amount) + '"' +
     ' onerror="this.replaceWith(Object.assign(document.createElement(\'div\'),{className:\'alert\',textContent:\'Không tải được ảnh QR (cần kết nối mạng). Khách có thể chuyển khoản theo thông tin bên dưới.\'}))">' +
     '<div class="kv qr-kv"><div class="k">Ngân hàng</div><div>' + esc(bankName(S.settings.bankBin)) + '</div>' +
     '<div class="k">Số tài khoản</div><div><b>' + esc(S.settings.bankAccount) + '</b></div>' +
@@ -1942,16 +1913,16 @@ function renderImports() {
   if (importView === 'suppliers') {
     var bought = sumBy(S.imports, 'MaNCC', function (e) { return num(e.ThanhTien); });
     var paid = sumBy(S.imports, 'MaNCC', function (e) { return num(e.DaTra); });
-    var sp = paginate('suppliers', S.suppliers.filter(function (s) { return !onlyDebt || debts[s.MaNCC] > 0; }), String(onlyDebt), renderImports);
-    sp.rows = sp.rows.map(function (s) {
+    var sups = S.suppliers.filter(function (s) { return !onlyDebt || debts[s.MaNCC] > 0; });
+    var supHtml = function (s) {
         var d = debts[s.MaNCC] || 0;
         return '<tr><td>' + esc(s.MaNCC) + '</td><td class="wrap">' + esc(s.TenNCC) + '</td><td>' + esc(s.SDT) +
           '</td><td class="num">' + money(bought[s.MaNCC] || 0) + '</td><td class="num">' + money(paid[s.MaNCC] || 0) + '</td>' + debtCell(d) +
           '<td class="num actions">' + (d > 0 ? '<button class="btn sm primary" onclick="openSupplierPay(\'' + esc(s.MaNCC) + '\')">Trả nợ</button> ' : '') +
           '<button class="btn sm" onclick="openSupplierForm(\'' + esc(s.MaNCC) + '\')">Sửa</button> ' +
           '<button class="btn sm danger" onclick="removeSupplier(\'' + esc(s.MaNCC) + '\')">Xóa</button></td></tr>';
-      });
-    $('importsTable').innerHTML = pagedTable('suppliers', ['Mã', 'Nhà cung cấp', 'SĐT', '#Tổng nhập', '#Đã trả', '#Còn nợ', ''], sp,
+    };
+    lazyList('suppliers', $('importsTable'), ['Mã', 'Nhà cung cấp', 'SĐT', '#Tổng nhập', '#Đã trả', '#Còn nợ', ''], sups, String(onlyDebt), supHtml,
       onlyDebt ? 'Không còn nợ nhà cung cấp nào 🎉' : 'Chưa có nhà cung cấp. Nhà cung cấp được tự thêm khi nhập hàng.');
     return;
   }
@@ -1966,27 +1937,18 @@ function renderImports() {
       g.n++; g.total += num(e.ThanhTien); g.debt += num(e.ConNo);
     });
     list.sort(function (a, b) { return groups[keyOf(a)].first - groups[keyOf(b)].first; }); // sort ổn định: giữ thứ tự trong nhóm
-    list.forEach(function (e, i) { var g = groups[keyOf(e)]; if (g.start === undefined) g.start = i; });
   }
   var headers = ['Mã phiếu', 'Ngày nhập', 'Sản phẩm', '#SL', '#Thành tiền', 'Nhà cung cấp', '#Còn nợ', 'Hạn dùng', ''];
-  var ip = paginate('imports', list, onlyDebt + '|' + group, renderImports);
-  var out = [], prev = null;
-  ip.rows.forEach(function (e, i) {
-    if (keyOf && keyOf(e) !== prev) {
-      prev = keyOf(e);
-      out.push(supplierGroupRow(groups[prev], headers.length, i === 0 && groups[prev].start < (PAGES.imports.page - 1) * pageSize()));
-    }
-    out.push(importRow(e));
-  });
-  ip.rows = out;
-  $('importsTable').innerHTML = pagedTable('imports', headers, ip, onlyDebt ? 'Không có phiếu nhập nào còn nợ 🎉' : 'Chưa có phiếu nhập kho.');
+  lazyList('imports', $('importsTable'), headers, list, onlyDebt + '|' + group, function (e, i, all) {
+    var head = keyOf && (i === 0 || keyOf(all[i - 1]) !== keyOf(e)) ? supplierGroupRow(groups[keyOf(e)], headers.length) : '';
+    return head + importRow(e);
+  }, onlyDebt ? 'Không có phiếu nhập nào còn nợ 🎉' : 'Chưa có phiếu nhập kho.');
 }
-/** Tiêu đề nhóm nhà cung cấp: tên · SĐT · số phiếu · tổng nhập · còn nợ (+ nút Trả nợ). cont = nhóm bắt đầu từ trang trước. */
-function supplierGroupRow(g, cols, cont) {
+/** Tiêu đề nhóm nhà cung cấp: tên · SĐT · số phiếu · tổng nhập · còn nợ (+ nút Trả nợ). */
+function supplierGroupRow(g, cols) {
   var e = g.e, s = e.MaNCC ? S.suppliers.find(function (x) { return x.MaNCC === e.MaNCC; }) : null;
   var name = (s && s.TenNCC) || e.NhaCungCap || 'Chưa ghi nhà cung cấp', phone = s && s.SDT;
   return '<tr class="group-row"><td colspan="' + cols + '">🏭 ' + esc(name) + (phone ? ' · ' + esc(phone) : '') +
-    (cont ? ' <span class="muted">(tiếp)</span>' : '') +
     '<span class="muted"> · ' + g.n + ' phiếu · ' + money(g.total) + (g.debt > 0 ? ' · còn nợ <b class="debt">' + money(g.debt) + '</b>' : '') + '</span>' +
     (g.debt > 0 && e.MaNCC ? '<button class="btn sm primary" onclick="openSupplierPay(\'' + esc(e.MaNCC) + '\')">Trả nợ</button>' : '') +
     '</td></tr>';
