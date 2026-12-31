@@ -52,7 +52,7 @@ function doGet() {
 
 /**
  * API cho trang web trên GitHub Pages (docs/index.html, web/remote.js). Trình duyệt gửi
- *   POST <URL ứng dụng web>  body (text): {"fn": "<tên hàm>", "args": [...], "email": "<gmail của người dùng>"}
+ *   POST <URL ứng dụng web>  body (text): {"fn": "<tên hàm>", "args": [...], "email": "<gmail của người dùng>", "token": "<phiên đăng nhập PIN>"}
  * và nhận {"ok": true, "result": ...} hoặc {"ok": false, "error": "..."}.
  * Bản triển khai phải để "Người có quyền truy cập: Bất kỳ ai" thì trang web mới gọi được.
  */
@@ -70,15 +70,23 @@ function doPost(e) {
     requestEmail_ = normEmail_(req.email);
     if (requestEmail_ && name !== 'setLicenseEmail') requestEmail_ = gmail_(requestEmail_);
     requestId_ = str_(req.rid).slice(0, 60);
+    requestToken_ = str_(req.token);
     licenseMemo_ = null; ssMemo_ = null;
     const result = fn.apply(null, Array.isArray(req.args) ? req.args : []);
     out = { ok: true, result: result === undefined ? null : result };
   } catch (err) {
     out = { ok: false, error: String((err && err.message) || err) };
   } finally {
-    requestEmail_ = null; requestId_ = '';
+    requestEmail_ = null; requestId_ = ''; requestToken_ = '';
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** Giao diện mở trực tiếp trên Apps Script (doGet) gọi qua đây để gửi kèm phiên đăng nhập bằng mã PIN. */
+function appCall(name, args, token) {
+  if (PUBLIC_API.indexOf(name) < 0) throw new Error('Không có hàm ' + name + '.');
+  requestToken_ = str_(token);
+  return globalThis[name].apply(null, Array.isArray(args) ? args : []);
 }
 
 /** Trang web: file app tạo trên Drive của chủ app phải mở được bằng link (người dùng không có tài khoản trong app). */
@@ -110,6 +118,7 @@ function setup() {
  * App tìm email đó trong file danh sách (LICENSE_FILE_ID) và lấy:
  *   - enddate: hôm nay (theo múi giờ của script) > enddate -> khóa app, mọi API dữ liệu đều bị từ chối
  *   - link Google Sheet: file dữ liệu của email đó (người dùng không tự chọn file)
+ *   - mã PIN (cột tùy chọn): có điền thì phải nhập đúng PIN mới vào được; để trống thì chỉ cần email
  * Email không có trong danh sách, enddate trống/sai, hoặc link sai -> cũng khóa.
  * Link trống (hoặc danh sách chưa có cột link) -> app tự tạo Google Sheet dữ liệu với đủ các sheet và ghi link vào danh sách.
  * Tài khoản triển khai app phải có quyền XEM file danh sách (SỬA để ghi link) và quyền SỬA file dữ liệu.
@@ -128,6 +137,9 @@ let requestEmail_ = null;
 /** Mã của lệnh ghi do trang web gửi kèm. Mạng rớt, trang web gửi lại cùng mã thì trả kết quả cũ, không ghi lần hai (withLock_). */
 let requestId_ = '';
 
+/** Phiên đăng nhập gửi kèm yêu cầu: nhận được khi nhập đúng mã PIN (setLicenseEmail). */
+let requestToken_ = '';
+
 let licenseMemo_ = null; // kết quả kiểm tra trong một lần gọi server
 let ssMemo_ = null;      // file dữ liệu đã mở trong một lần gọi server
 
@@ -143,6 +155,8 @@ const LICENSE_LINK_HEADERS = ['link', 'linksheet', 'linkgooglesheet', 'googleshe
   'sheetlink', 'sheeturl', 'url', 'linkfile', 'filedulieu', 'linkdulieu', 'linkfiledulieu', 'dulieu', 'file',
   'spreadsheet', 'spreadsheeturl', 'datasheet', 'data', 'linkdb', 'linkbd', 'db', 'database', 'filedb', 'sheetdb',
   'linkdata', 'linkdatabase'];
+
+const LICENSE_PIN_HEADERS = ['pin', 'mapin', 'pincode', 'sopin', 'matkhau', 'password'];
 
 function findCol_(keys, names) { return keys.findIndex(function (k) { return names.indexOf(k) >= 0; }); }
 /** Cột link file dữ liệu: tên có sẵn trong danh sách, nếu không thì cột đầu tiên có tên bắt đầu bằng "link" (linkDB, link file...). */
@@ -176,13 +190,13 @@ function sheetIdOf_(urlOrId) {
 }
 
 /**
- * Tìm email trong file danh sách. Trả về { end: 'yyyy-MM-dd' | '', link: '...' }.
+ * Tìm email trong file danh sách. Trả về { end: 'yyyy-MM-dd' | '', link: '...', pin: '...' }.
  * Email có nhiều dòng -> lấy dòng có enddate xa nhất (link lấy theo dòng đó, trống thì lấy link ở dòng khác).
  * Ném lỗi nếu không đọc được file hoặc file thiếu cột.
  */
 function lookupLicense_(email) {
   const file = SpreadsheetApp.openById(LICENSE_FILE_ID);
-  let best = null, anyLink = '', structureOk = false;
+  let best = null, anyLink = '', anyPin = '', structureOk = false;
   file.getSheets().forEach(function (sh) {
     if (structureOk) return;
     const values = sh.getDataRange().getValues();
@@ -191,7 +205,7 @@ function lookupLicense_(email) {
       const keys = values[h].map(headerKey_);
       const ce = findCol_(keys, LICENSE_EMAIL_HEADERS), cd = findCol_(keys, LICENSE_END_HEADERS);
       if (ce < 0 || cd < 0) continue;
-      const cl = findLinkCol_(keys);
+      const cl = findLinkCol_(keys), cp = findCol_(keys, LICENSE_PIN_HEADERS);
       structureOk = true;
       for (let r = h + 1; r < values.length; r++) {
         if (normEmail_(values[r][ce]) !== email) continue;
@@ -204,24 +218,26 @@ function lookupLicense_(email) {
           } catch (e) { /* giữ nguyên chữ, sẽ báo link không hợp lệ */ }
         }
         if (link && !anyLink) anyLink = link;
+        const pin = cp >= 0 ? str_(values[r][cp]) : '';
+        if (pin && !anyPin) anyPin = pin; // email có nhiều dòng: chỉ một dòng có PIN cũng phải nhập PIN
         let d;
         try { d = parseDay_(values[r][cd], 'enddate'); } catch (e) { d = ''; }
         if (!d) continue;
         const key = fmt_(d, 'yyyy-MM-dd');
         // Vị trí ô link của dòng (để ghi link file tự tạo vào danh sách); cột link chưa có thì ghi vào cột trống kế bên
         const at = { sheet: sh.getName(), row: r + 1, col: cl >= 0 ? cl + 1 : values[h].length + 1, header: cl < 0 ? h + 1 : 0 };
-        if (!best || key > best.end) best = { end: key, link: link, at: at };
+        if (!best || key > best.end) best = { end: key, link: link, pin: pin, at: at };
       }
       break;
     }
   });
   if (!structureOk) throw new Error('File danh sách không có cột email và enddate.');
-  return { end: best ? best.end : '', link: (best && best.link) || anyLink, at: best ? best.at : null };
+  return { end: best ? best.end : '', link: (best && best.link) || anyLink, pin: (best && best.pin) || anyPin, at: best ? best.at : null };
 }
 
 /**
  * Trạng thái: { ok, kind, email, endDate ('yyyy-MM-dd'), daysLeft, dataFileId, reason, warn }.
- * kind: 'ok' | 'noemail' | 'unregistered' | 'expired' | 'nodata' | 'error'.
+ * kind: 'ok' | 'noemail' | 'unregistered' | 'pin' (chưa nhập đúng PIN) | 'expired' | 'nodata' | 'error'.
  * force = true: bỏ qua bộ nhớ tạm, đọc lại file danh sách ngay.
  */
 function licenseStatus_(force) {
@@ -233,7 +249,7 @@ function licenseStatus_(force) {
   if (!email) return done('noemail', 'Nhập email @gmail.com đã đăng ký để bắt đầu sử dụng app.');
 
   const cache = CacheService.getScriptCache();
-  const cacheKey = 'lic2:' + email;
+  const cacheKey = 'lic3:' + email;
   let info = force ? null : JSON.parse(cache.get(cacheKey) || 'null');
   if (!info) {
     try {
@@ -243,7 +259,7 @@ function licenseStatus_(force) {
     } catch (e) {
       // Không đọc được file (mạng, quyền...): dùng thông tin đọc được lần gần nhất của chính email này
       const last = JSON.parse(props.getProperty('LICENSE_LAST:' + email) || 'null');
-      if (last && last.email === email && last.info) {
+      if (last && last.email === email && last.info && last.info.pin !== undefined) {
         info = last.info;
       } else {
         return done('error', 'Không đọc được danh sách đăng ký: ' + String(e.message).replace(/\.?\s*$/, '.') +
@@ -252,6 +268,10 @@ function licenseStatus_(force) {
     }
   }
   if (!info.end) return done('unregistered', 'Email ' + email + ' chưa được đăng ký sử dụng app (không có trong danh sách).');
+
+  // Kiểm tra PIN trước khi trả về bất kỳ thông tin nào của email. st.pin chỉ dùng trong server (publicLicense_ bỏ đi)
+  st.pin = info.pin; st.hasPin = !!info.pin;
+  if (info.pin && requestToken_ !== pinToken_(email, info.pin)) return done('pin', 'Nhập mã PIN của email ' + email + ' để tiếp tục.');
 
   const today = fmt_(new Date(), 'yyyy-MM-dd');
   st.endDate = info.end;
@@ -285,24 +305,69 @@ function getLicenseStatus(force) {
   return publicLicense_(licenseStatus_(!!force));
 }
 
-/** API: lưu email @gmail.com rồi kiểm tra ngay. Không bị chặn khi app đang khóa. */
-function setLicenseEmail(email) {
-  email = gmail_(email);
-  if (requestEmail_ !== null) {
-    // Trang web: email nhớ trên trình duyệt của người dùng, server chỉ kiểm tra
-    requestEmail_ = email;
-    licenseMemo_ = null; ssMemo_ = null;
-    return publicLicense_(licenseStatus_(true));
+/* ----- Mã PIN: cột "PIN" trong file danh sách, chủ app đặt và đổi ----- */
+const PIN_MAX_FAILS = 5;            // sai quá số lần này thì khóa đăng nhập email đó một lúc (phiên đang dùng không bị ảnh hưởng)
+const PIN_LOCK_SECONDS = 15 * 60;
+
+/** Ô số trên Google Sheets mất số 0 ở đầu (012345 -> 12345): bỏ số 0 đầu ở cả hai bên khi so. */
+function pinKey_(pin) { return str_(pin).replace(/\s+/g, '').replace(/^0+(?=\d)/, ''); }
+
+/** Phiên đăng nhập: chữ ký của email + PIN. Đổi PIN trong danh sách là mọi phiên cũ hết hiệu lực. */
+function pinToken_(email, pin) {
+  const props = PropertiesService.getScriptProperties();
+  let secret = props.getProperty('PIN_SECRET');
+  if (!secret) {
+    secret = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('PIN_SECRET', secret);
   }
-  PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', email);
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(email + '|' + pinKey_(pin), secret));
+}
+
+/** So PIN người dùng nhập; đúng thì trả về phiên đăng nhập, sai thì ném lỗi. Đếm số lần sai theo email để chống dò mã. */
+function loginPin_(email, realPin, input) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000); // nhiều lần thử cùng lúc vẫn đếm đủ
+  try {
+    const cache = CacheService.getScriptCache(), key = 'pinfail:' + email;
+    const fails = Number(cache.get(key)) || 0;
+    if (fails >= PIN_MAX_FAILS) throw new Error('Nhập sai mã PIN quá nhiều lần. Thử lại sau 15 phút.');
+    if (pinKey_(input) !== pinKey_(realPin)) {
+      cache.put(key, String(fails + 1), PIN_LOCK_SECONDS);
+      const left = PIN_MAX_FAILS - fails - 1;
+      throw new Error('Mã PIN không đúng. ' + (left ? 'Còn ' + left + ' lần thử.' : 'Thử lại sau 15 phút.'));
+    }
+    cache.remove(key);
+    return pinToken_(email, realPin);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * API: chọn email @gmail.com (kèm mã PIN nếu email có đặt PIN) rồi kiểm tra ngay. Không bị chặn khi app đang khóa.
+ * Đúng PIN: kết quả có thêm token để trình duyệt gửi kèm các lần sau, không phải nhập lại PIN.
+ */
+function setLicenseEmail(email, pin) {
+  email = gmail_(email);
+  // Trang web: email nhớ trên trình duyệt của người dùng, server chỉ kiểm tra
+  if (requestEmail_ !== null) requestEmail_ = email;
+  else PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', email);
   licenseMemo_ = null; ssMemo_ = null;
-  return publicLicense_(licenseStatus_(true));
+  let st = licenseStatus_(true), token = '';
+  if (st.pin && str_(pin)) { // đã nhập PIN thì luôn kiểm tra, kể cả khi trình duyệt còn phiên cũ
+    token = requestToken_ = loginPin_(email, st.pin, pin);
+    licenseMemo_ = null;
+    st = licenseStatus_();
+  }
+  const out = publicLicense_(st);
+  if (token) out.token = token;
+  return out;
 }
 
 /** Thông tin gửi về trình duyệt (không cần ID file dữ liệu). */
 function publicLicense_(st) {
   const o = Object.assign({}, st);
-  delete o.dataFileId; delete o.linkAt;
+  delete o.dataFileId; delete o.linkAt; delete o.pin;
   return o;
 }
 
@@ -348,7 +413,7 @@ function writeLinkBack_(lic, url) {
     const cell = sh.getRange(at.row, at.col);
     if (str_(cell.getValue())) return; // quản trị đã điền link khác: giữ nguyên
     cell.setValue(url);
-    CacheService.getScriptCache().remove('lic2:' + lic.email);
+    CacheService.getScriptCache().remove('lic3:' + lic.email);
   } catch (e) {
     console.log('Không ghi được link vào file danh sách: ' + e.message);
   }

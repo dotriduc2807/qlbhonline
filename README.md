@@ -73,7 +73,7 @@ Tên nút theo giao diện Apps Script **tiếng Việt** (tiếng Anh trong ngo
 
 ## Đăng ký sử dụng: email Gmail → hạn dùng + file dữ liệu
 
-- Người dùng nhập **email @gmail.com** khi mở app lần đầu (đổi lại được trong tab **Dữ liệu → Tài khoản sử dụng**); chỉ cần gõ tên, app tự thêm `@gmail.com`. Email khác đuôi `@gmail.com` bị từ chối. Email được lưu trong *Script Properties* (`LICENSE_EMAIL`) của dự án Apps Script.
+- Người dùng nhập **email @gmail.com** và **mã PIN** (nếu được cấp) khi mở app lần đầu (đổi lại được trong tab **Dữ liệu → Tài khoản sử dụng**); chỉ cần gõ tên, app tự thêm `@gmail.com`. Email khác đuôi `@gmail.com` bị từ chối. Email được lưu trong *Script Properties* (`LICENSE_EMAIL`) của dự án Apps Script.
 - Mỗi lần mở app, app tìm email đó trong **file danh sách** (hằng số `LICENSE_FILE_ID` đầu file `Code.gs`) và lấy:
   - **enddate**: **ngày hiện tại lớn hơn enddate** → app bị khóa, chỉ hiện màn hình *App đã hết hạn sử dụng*, mọi thao tác đọc/ghi dữ liệu đều bị server từ chối (không chỉ ẩn giao diện). Đúng ngày enddate vẫn dùng được đến hết ngày (theo múi giờ của dự án, mặc định `Asia/Ho_Chi_Minh`). Còn ≤ 7 ngày: hiện thanh nhắc gia hạn ở đầu trang.
   - **link Google Sheet**: file lưu dữ liệu bán hàng của email đó. Lần đầu dùng (hoặc khi link đổi), app kiểm tra cấu trúc rồi tự tạo các sheet còn thiếu.
@@ -84,11 +84,15 @@ Tên nút theo giao diện Apps Script **tiếng Việt** (tiếng Anh trong ngo
   - ngày hết hạn: `EndDate` / `End date` / `Ngày hết hạn` / `Hết hạn`…
   - link dữ liệu: `Link` / `Link Google Sheet` / `Google Sheet` / `Sheet` / `URL` / `File dữ liệu`…
 
+  - mã PIN (tùy chọn): `PIN` / `Mã PIN` / `Mật khẩu`
+
+  **Mã PIN**: điền PIN (nên 6 chữ số) vào dòng của email thì phải nhập đúng PIN mới vào được; để trống thì chỉ cần email như trước. Server kiểm tra ở mọi lệnh đọc/ghi, kể cả khi mở thẳng link `/exec`. Nhập đúng một lần, trình duyệt nhớ **phiên đăng nhập** (không lưu PIN) đến khi bấm **Đăng xuất** hoặc PIN bị đổi. Sai 5 lần thì khóa đăng nhập email đó 15 phút (thiết bị đang đăng nhập vẫn dùng bình thường). Đổi PIN trong danh sách là mọi thiết bị phải nhập lại, chậm nhất sau 10 phút. PIN ghi dạng chữ thường trong danh sách, nên **file danh sách phải để chế độ Bị hạn chế**, chỉ chia sẻ cho tài khoản triển khai app.
+
   Email so khớp không phân biệt hoa thường; một email có nhiều dòng thì lấy dòng có enddate xa nhất. enddate là ô kiểu ngày, hoặc chữ dạng `dd/mm/yyyy`, `dd-mm-yyyy`, `yyyy-mm-dd`. Link là đường dẫn Google Sheet đầy đủ (hoặc chỉ ID file).
 - **Quyền**: tài khoản Google triển khai app phải **xem được file danh sách** (nên cho quyền **sửa** để app ghi được link file tự tạo) và **sửa được từng Google Sheet dữ liệu** trong danh sách.
 - Gia hạn / đổi file: sửa dòng trong file danh sách, người dùng bấm **↻ Kiểm tra lại** hoặc **↻ Tải lại** ở tab Tổng quan để áp dụng ngay. Kết quả kiểm tra được nhớ tối đa 10 phút, nên nếu chỉ mở lại app thì thay đổi có thể chậm tới 10 phút (riêng email đang bị khóa luôn được đọc lại). Nếu tạm thời không đọc được file danh sách, app dùng thông tin đọc được lần gần nhất của cùng email.
 
-> ⚠️ Giới hạn của cách này: email do người dùng tự nhập, nên ai biết một email còn hạn trong danh sách đều có thể nhập email đó (và dùng file dữ liệu của email đó). Người có quyền sửa code Apps Script cũng có thể bỏ đoạn kiểm tra. Người được quyền xem file danh sách sẽ thấy email, hạn và link của mọi khách trong file.
+> ⚠️ Giới hạn của cách này: email không đặt PIN thì ai biết email đó đều vào được (và dùng file dữ liệu của email đó). Người có quyền sửa code Apps Script cũng có thể bỏ đoạn kiểm tra. Người được quyền xem file danh sách sẽ thấy email, hạn và link của mọi khách trong file.
 
 ## Dùng trên điện thoại như một app
 
@@ -156,13 +160,13 @@ Thư mục [`docs/`](docs/) là trang web tĩnh cho GitHub Pages (địa chỉ `
 
    Đã có bản triển khai: **Quản lý các bản triển khai** → ✏️ **Chỉnh sửa** → *Phiên bản*: **Phiên bản mới**, *Người có quyền truy cập*: **Bất kỳ ai** → **Triển khai** (URL giữ nguyên).
 3. Dán URL vào [`docs/config.js`](docs/config.js): `window.APP_URL = 'https://script.google.com/macros/s/…/exec';`, rồi commit và push. GitHub Pages tự cập nhật sau 1–2 phút.
-4. File danh sách: mỗi người dùng một dòng gồm email, enddate, linkDB (để trống thì app tự tạo). Tài khoản chủ app phải **sửa được** từng file linkDB; file để chế độ "bất kỳ ai có đường liên kết đều sửa được" là đủ.
+4. File danh sách: mỗi người dùng một dòng gồm email, enddate, linkDB (để trống thì app tự tạo), PIN. Tài khoản chủ app phải **sửa được** từng file linkDB; file để chế độ "bất kỳ ai có đường liên kết đều sửa được" là đủ.
 
 GitHub Pages phải được bật (chủ repo: **Settings → Pages → Source: Deploy from a branch**, nhánh `main`, thư mục `/docs`).
 
 ### Cần biết về bản web
 
-- **Không có mật khẩu**: ai biết một email còn hạn trong danh sách đều nhập được email đó và xem, sửa dữ liệu của email đó. URL Apps Script nằm công khai trong trang web. Chỉ gửi link cho người tin cậy.
+- **Đặt mã PIN cho từng email** (cột `PIN` trong file danh sách). Email không có PIN thì ai biết email đều xem, sửa được dữ liệu của email đó; URL Apps Script nằm công khai trong trang web.
 - File linkDB để "bất kỳ ai có đường liên kết đều sửa được" thì ai có link file cũng sửa được trực tiếp trên Google Sheets.
 - Mọi người dùng chung hạn mức Apps Script của tài khoản chủ app (Gmail thường: tổng thời gian chạy khoảng 90 phút/ngày). Đủ cho vài người bán nhỏ; nhiều người dùng cùng lúc sẽ phải chờ nhau vì app khóa khi ghi.
 - Mỗi lần bấm, trang chờ Apps Script trả lời (thường 1–3 giây).

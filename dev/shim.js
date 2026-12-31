@@ -94,6 +94,14 @@
   window.Session = { getScriptTimeZone: function () { return 'Asia/Ho_Chi_Minh'; } };
   // Chỉ hỗ trợ các mẫu ngày app dùng; lấy theo giờ máy (đủ cho xem thử)
   window.Utilities = {
+    getUuid: function () { return Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2); },
+    // Chỉ để xem thử: không phải HMAC thật
+    computeHmacSha256Signature: function (text, key) {
+      var out = [], s = key + '|' + text;
+      for (var i = 0; i < 32; i++) { var h = i * 131 + 7; for (var j = 0; j < s.length; j++) h = (h * 31 + s.charCodeAt(j)) | 0; out.push(h & 255); }
+      return out;
+    },
+    base64EncodeWebSafe: function (bytes) { return btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, '-').replace(/\//g, '_'); },
     formatDate: function (d, tz, pattern) {
       var p = function (n) { return String(n).padStart(2, '0'); };
       return pattern.replace('yyyy', d.getFullYear()).replace('MM', p(d.getMonth() + 1)).replace('dd', p(d.getDate()))
@@ -171,16 +179,16 @@
     // File dữ liệu thứ 2 (trống) cấp cho email khác, để thử đổi email -> đổi file
     var other = new Spreadsheet('Dữ liệu cửa hàng 2');
     window.__other = other;
-    lic.insertSheet('Sheet1').getRange(1, 1, 9, 4).setValues([
-      ['Email', 'EndDate', 'Link Google Sheet', 'Ghi chú'],
-      ['cuahang@gmail.com', dd(60), bound.getUrl(), 'Còn hạn'],
-      ['HetHan@Gmail.com', dd(-1), bound.getUrl(), 'Hết hạn hôm qua'],
-      ['homnay@gmail.com', dd(0), bound.getUrl(), 'Hết hạn cuối ngày hôm nay'],
-      ['sapheth@gmail.com', dd(3), bound.getUrl(), 'Còn 3 ngày'],
-      ['chuoi@gmail.com', '31/12/2020', bound.getUrl(), 'Ngày dạng chữ, đã hết hạn'],
-      ['cuahang2@gmail.com', dd(90), other.getUrl(), 'File dữ liệu khác'],
-      ['chualink@gmail.com', dd(30), '', 'Chưa cấp link: app tự tạo file dữ liệu'],
-      ['linksai@gmail.com', dd(30), 'https://docs.google.com/spreadsheets/d/khongtontaiXXXXXXXXXXXXXXXX/edit', 'Link tới file không mở được'],
+    lic.insertSheet('Sheet1').getRange(1, 1, 9, 5).setValues([
+      ['Email', 'EndDate', 'Link Google Sheet', 'Ghi chú', 'PIN'],
+      ['cuahang@gmail.com', dd(60), bound.getUrl(), 'Còn hạn', ''],
+      ['HetHan@Gmail.com', dd(-1), bound.getUrl(), 'Hết hạn hôm qua', ''],
+      ['homnay@gmail.com', dd(0), bound.getUrl(), 'Hết hạn cuối ngày hôm nay', ''],
+      ['sapheth@gmail.com', dd(3), bound.getUrl(), 'Còn 3 ngày', ''],
+      ['chuoi@gmail.com', '31/12/2020', bound.getUrl(), 'Ngày dạng chữ, đã hết hạn', ''],
+      ['cuahang2@gmail.com', dd(90), other.getUrl(), 'File dữ liệu khác', 12345],
+      ['chualink@gmail.com', dd(30), '', 'Chưa cấp link: app tự tạo file dữ liệu', ''],
+      ['linksai@gmail.com', dd(30), 'https://docs.google.com/spreadsheets/d/khongtontaiXXXXXXXXXXXXXXXX/edit', 'Link tới file không mở được', ''],
     ]);
     PropertiesService.getScriptProperties().setProperty('LICENSE_EMAIL', 'cuahang@gmail.com');
     licenseMemo_ = null; ssMemo_ = null;

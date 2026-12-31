@@ -1,8 +1,8 @@
 /*
  * BẢN WEB (GitHub Pages, docs/index.html): giao diện src/Index.html chạy trên GitHub Pages,
  * mọi lệnh google.script.run.tenHam(...) được gửi tới Apps Script (doPost trong src/Code.gs):
- *   POST window.APP_URL   {"fn": "tenHam", "args": [...], "email": "<gmail người dùng>"}
- * Người dùng không cần đăng nhập Google: chỉ nhập email đã đăng ký; email được nhớ trên trình duyệt.
+ *   POST window.APP_URL   {"fn": "tenHam", "args": [...], "email": "<gmail người dùng>", "token": "<phiên PIN>"}
+ * Người dùng không cần đăng nhập Google: chỉ nhập email đã đăng ký và mã PIN (nếu có); trình duyệt nhớ cho lần sau.
  * Apps Script tra email trong file danh sách, lấy hạn dùng và link Google Sheet dữ liệu rồi đọc ghi file đó.
  */
 (function () {
@@ -11,6 +11,12 @@
   var APP_URL = String(window.APP_URL || '').trim();
 
   function getEmail() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+  // Phiên đăng nhập bằng mã PIN: chỉ gửi kèm đúng email đã nhập PIN
+  var TOKEN_KEY = 'qlbh.token';
+  function getToken(email) {
+    try { var t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null'); return t && t.email === email ? t.token : ''; } catch (e) { return ''; }
+  }
+  function setToken(email, token) { try { localStorage.setItem(TOKEN_KEY, JSON.stringify({ email: email, token: token })); } catch (e) { /* chế độ riêng tư */ } }
   function setEmail(v) { try { localStorage.setItem(KEY, v); } catch (e) { /* chế độ riêng tư */ } }
 
   var SETUP = {
@@ -34,7 +40,7 @@
     var email = name === 'setLicenseEmail' ? String(args[0] || '') : getEmail();
     var write = WRITES.test(name), same = CREATES.test(name) ? JSON.stringify([name, args, email]) : '', old = lostIds[same];
     var rid = !write ? undefined : old && Date.now() - old.at < LOST_KEEP ? old.id : newId();
-    var body = JSON.stringify({ fn: name, args: args, email: email, rid: rid });
+    var body = JSON.stringify({ fn: name, args: args, email: email, token: getToken(email) || undefined, rid: rid });
     // Lệnh ghi bị rớt mạng: gửi lại cùng mã rid. Lần trước đã ghi rồi thì server chỉ trả lại kết quả, không ghi trùng
     return (function attempt(n) {
       return send(name, body, write).catch(function (e) {
@@ -73,7 +79,12 @@
       }
       if (!data.ok) throw new Error(data.error || 'Lỗi không xác định.');
       // Server đã kiểm tra email hợp lệ: nhớ lại cho các lần sau
-      if (name === 'setLicenseEmail' && data.result && data.result.email) setEmail(data.result.email);
+      if (name === 'setLicenseEmail' && data.result && data.result.email) {
+        var used = data.result.email;
+        if (!getToken(used)) try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* bỏ qua */ } // đổi email: bỏ phiên của email trước
+        setEmail(used);
+        if (data.result.token) setToken(data.result.email, data.result.token);
+      }
       if (name === 'getBootstrap') safeRetry = !!(data.result && data.result.safeRetry);
       return data.result;
     });

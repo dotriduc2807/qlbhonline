@@ -321,9 +321,13 @@
     <p id="lockReason" class="muted"></p>
     <label for="lockEmail">Email đăng ký sử dụng app (Gmail)</label>
     <div class="gmail-input"><input id="lockEmail" placeholder="tencuahang" autocomplete="username" autocapitalize="off" spellcheck="false"
-           onkeydown="if(event.key==='Enter')saveLicenseEmail($('lockSaveBtn'),'lockEmail')"><span>@gmail.com</span></div>
+           onkeydown="if(event.key==='Enter')$('lockPin').focus()"><span>@gmail.com</span></div>
+    <label for="lockPin" style="margin-top:12px">Mã PIN (để trống nếu chưa được cấp)</label>
+    <input id="lockPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Mã PIN"
+           onkeydown="if(event.key==='Enter')saveLicenseEmail($('lockSaveBtn'),'lockEmail','lockPin')">
+    <div id="lockError" class="save-error" style="margin:12px 0 0" role="alert" hidden></div>
     <div class="lock-actions">
-      <button class="btn primary" id="lockSaveBtn" onclick="saveLicenseEmail(this,'lockEmail')">Lưu &amp; kiểm tra</button>
+      <button class="btn primary" id="lockSaveBtn" onclick="saveLicenseEmail(this,'lockEmail','lockPin')">Vào app</button>
       <button class="btn" onclick="recheckLicense(this)">↻ Kiểm tra lại</button>
     </div>
     <p class="muted note">Đã gia hạn? Bấm <b>Kiểm tra lại</b>. Hạn sử dụng tính đến hết ngày ghi trong danh sách đăng ký.</p>
@@ -436,11 +440,14 @@
       <label for="licenseEmail">Email đăng ký (Gmail)</label>
       <div class="link-row">
         <div class="gmail-input"><input id="licenseEmail" placeholder="tencuahang" autocomplete="username" autocapitalize="off"
-          spellcheck="false" onkeydown="if(event.key==='Enter')saveLicenseEmail($('licenseSaveBtn'),'licenseEmail')"><span>@gmail.com</span></div>
-        <button class="btn primary" id="licenseSaveBtn" onclick="saveLicenseEmail(this,'licenseEmail')">Lưu email</button>
+          spellcheck="false" onkeydown="if(event.key==='Enter')$('licensePin').focus()"><span>@gmail.com</span></div>
+        <input id="licensePin" type="password" inputmode="numeric" autocomplete="off" placeholder="Mã PIN (nếu có)" aria-label="Mã PIN"
+          onkeydown="if(event.key==='Enter')saveLicenseEmail($('licenseSaveBtn'),'licenseEmail','licensePin')">
+        <button class="btn primary" id="licenseSaveBtn" onclick="saveLicenseEmail(this,'licenseEmail','licensePin')">Đổi email</button>
         <button class="btn" onclick="recheckLicense(this)">↻ Kiểm tra lại</button>
       </div>
       <p class="muted note">Hạn sử dụng và Google Sheet lưu dữ liệu được cấp theo email này. Đổi email là chuyển sang file dữ liệu của email mới.</p>
+      <button class="btn" id="logoutBtn" onclick="logout()">🚪 Đăng xuất khỏi thiết bị này</button>
     </div>
 
     <div class="card pad" style="margin-top:16px">
@@ -506,12 +513,20 @@ function callServer(fn, args) {
         var i = msg.indexOf('[LICENSE] ');
         if (i >= 0) {
           msg = msg.slice(i + 10);
-          showLock({ ok: false, email: S.license && S.license.email, reason: msg });
+          showLock({ ok: false, email: S.license && S.license.email, reason: msg, kind: /^Nhập mã PIN/.test(msg) ? 'pin' : '' });
         }
         reject(msg);
       });
-    runner[fn].apply(runner, args);
+    // Trang web: web/remote.js tự gửi kèm email và phiên đăng nhập. Mở trên Apps Script: gửi phiên qua appCall
+    if (window.APP_URL) runner[fn].apply(runner, args);
+    else runner.appCall(fn, args, directToken());
   });
+}
+var TOKEN_KEY = 'qlbh.token', memToken = '';
+function directToken(v) {
+  if (v !== undefined) { memToken = v; try { localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: v })); } catch (e) { /* nhớ tới khi đóng trang */ } }
+  if (memToken) return memToken;
+  try { return (JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null') || {}).token || ''; } catch (e) { return ''; }
 }
 
 var S = { products: [], customers: [], orders: [], imports: [], suppliers: [], receipts: [], payouts: [], statuses: [], payStatuses: [], payMethods: [], channels: [], settings: { lowStockDefault: 5, expiryWarnDays: 30 }, report: null, orderProblems: [] };
@@ -1062,7 +1077,7 @@ function boot() {
 /* ================= Bản quyền (hạn sử dụng) ================= */
 function viDate(ymd) { if (!ymd) return ''; var p = ymd.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
 var LOCK_TITLES = {
-  noemail: 'Nhập email đăng ký để bắt đầu', unregistered: 'Email chưa được đăng ký', expired: 'App đã hết hạn sử dụng',
+  noemail: 'Nhập email đăng ký để bắt đầu', unregistered: 'Email chưa được đăng ký', pin: 'Nhập mã PIN', expired: 'App đã hết hạn sử dụng',
   nodata: 'Chưa mở được dữ liệu', error: 'Không kiểm tra được đăng ký',
   setup: 'Trang web chưa được cấu hình', // trang GitHub Pages chưa có URL Apps Script (docs/config.js)
 };
@@ -1083,25 +1098,40 @@ function showLock(lic) {
   $('licenseBar').hidden = true;
   closeModal();
   $('loading').classList.add('hide');
-  if (!lic.email) setTimeout(function () { $('lockEmail').focus(); }, 50);
+  $('lockPin').value = ''; $('lockError').hidden = true;
+  if (!lic.email || lic.kind === 'pin') setTimeout(function () { $(lic.email ? 'lockPin' : 'lockEmail').focus(); }, 50);
 }
 function hideLock() { $('lockScreen').hidden = true; }
 /** Lưu email (màn hình khóa hoặc tab Dữ liệu) rồi kiểm tra hạn ngay. */
-function saveLicenseEmail(btn, inputId) {
-  var raw = $(inputId).value.trim(), email = toGmail(raw);
+function saveLicenseEmail(btn, inputId, pinId) {
+  var pin = $(pinId).value.trim(), raw = $(inputId).value.trim(), email = toGmail(raw);
   if (!email) {
     return toast(/@/.test(raw) && !/@gmail\.com$/i.test(raw) ? 'Chỉ dùng email có đuôi @gmail.com' :
       'Email không hợp lệ. Nhập tên Gmail, ví dụ: tencuahang', true);
   }
   if (S.license && S.license.ok && email !== S.license.email &&
       !confirm('Đổi email đăng ký sang ' + email + '? App sẽ dùng hạn sử dụng và Google Sheet dữ liệu của email này.')) return;
-  busy(btn, true);
-  api('setLicenseEmail', email).then(function (lic) {
+  busy(btn, true); btn.textContent = 'Đang kiểm tra…'; $('lockError').hidden = true;
+  api('setLicenseEmail', email, pin).then(function (lic) {
+    $(pinId).value = '';
+    if (lic.token) { if (!window.APP_URL) directToken(lic.token); delete lic.token; }
     S.license = lic;
     if (!lic.ok) { showLock(lic); return; }
     toast('Email hợp lệ, được dùng app đến hết ngày ' + viDate(lic.endDate));
     return reload();
-  }).catch(function (e) { toast(e, true); }).finally(function () { busy(btn, false); });
+  }).catch(function (e) {
+    $(pinId).value = '';
+    if ($('lockScreen').hidden) return toast(e, true);
+    $('lockError').textContent = e; $('lockError').hidden = false; $('lockPin').focus();
+  }).finally(function () { busy(btn, false); });
+}
+/** Xóa email, phiên đăng nhập và dữ liệu đã lưu trên trình duyệt này. */
+function logout() {
+  if (writing || FAILED.length) return toast('Còn dữ liệu chưa lưu xong, đợi một chút rồi đăng xuất', true);
+  if (!confirm('Đăng xuất khỏi thiết bị này? Dữ liệu trên Google Sheet vẫn còn nguyên.')) return;
+  clearSaved(); clearTimeout(keepTimer); memToken = '';
+  try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem('qlbh.email'); } catch (e) { /* bỏ qua */ }
+  if (window.APP_URL) location.reload(); else reload(true);
 }
 function recheckLicense(btn) {
   busy(btn, true);
@@ -1124,6 +1154,7 @@ function renderLicenseBar() {
       '<div class="k">Hạn sử dụng</div><div>đến hết ngày <b>' + viDate(lic.endDate) + '</b> <span class="' + (lic.warn ? 'warn-text' : 'muted') +
       '">(còn ' + lic.daysLeft + ' ngày)</span></div></div>'
     : '';
+  $('logoutBtn').hidden = !window.APP_URL && !lic.hasPin;
   if (document.activeElement !== $('licenseEmail')) $('licenseEmail').value = gmailUser(lic.email);
 }
 function refreshReport() { if (S.items) return renderDashboard(); api('getReport').then(function (r) { S.report = r; renderDashboard(); }); }
