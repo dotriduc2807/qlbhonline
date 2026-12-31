@@ -116,6 +116,12 @@
   .sync-bar { position: fixed; left: 16px; bottom: 16px; z-index: 70; max-width: calc(100vw - 32px); padding: 7px 14px; border-radius: 16px;
     font-size: 13px; background: #eef2ff; color: #3730a3; box-shadow: 0 4px 14px rgba(17,24,39,.18); pointer-events: none; }
   .save-error { margin: 0 0 12px; padding: 9px 12px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 13px; }
+  /* Vuốt sang phải để quay lại */
+  body { touch-action: pan-y pinch-zoom; }
+  @media (pointer: coarse) { html { overscroll-behavior-x: none; } }
+  #backHint { position: fixed; left: 0; top: 50%; z-index: 80; width: 44px; height: 44px; margin-top: -22px; border-radius: 50%; background: #111827; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 22px; opacity: 0; transform: translateX(-50px); pointer-events: none; }
+  #backHint.ready { background: var(--primary, #2563eb); }
   .sync-bar.err { background: #fef3c7; color: #92400e; }
   .sync-bar[hidden] { display: none; }
   .spinner { width: 22px; height: 22px; border: 3px solid #cbd5e1; border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; margin-right: 10px; }
@@ -186,6 +192,24 @@
   .qr-details { margin-top: 12px; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: 8px 12px; }
   .qr-details summary { cursor: pointer; font-weight: 600; }
   .qr-btn { margin-top: 4px; }
+  /* Phiếu in: co giãn theo khổ giấy (A4, A5, cuộn 80mm) */
+  #printArea { display: none; }
+  @media print {
+    @page { margin: 8mm; }
+    html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+    body > * { display: none !important; }
+    body > #printArea { display: block !important; max-width: 700px; margin: 0 auto; color: #000; font-size: 13px; line-height: 1.5; }
+    #printArea h2 { margin: 0 0 6px; font-size: 18px; text-align: center; }
+    #printArea table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+    #printArea th, #printArea td { border: 1px solid #999; padding: 4px 6px; text-align: left; color: #000; background: none; white-space: normal; font-size: inherit; }
+    #printArea .r { text-align: right; }
+    #printArea tr, #printArea .p-pay { break-inside: avoid; }
+    #printArea .p-sum div { display: flex; justify-content: space-between; }
+    #printArea .p-due { border-top: 1px solid #000; margin-top: 4px; padding-top: 4px; font-size: 17px; font-weight: 700; }
+    #printArea .p-pay { border: 1px solid #000; margin-top: 12px; padding: 10px; text-align: center; }
+    #printArea .p-pay img { display: block; width: 58mm; max-width: 100%; margin: 6px auto; }
+    #printArea .p-amount { font-size: 20px; font-weight: 700; }
+  }
   .gmail-input { display: flex; align-items: stretch; flex: 1; min-width: 0; }
   .gmail-input input { flex: 1; min-width: 0; margin: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
   .gmail-input span { display: flex; align-items: center; padding: 0 10px; background: #f3f4f6; border: 1px solid #d1d5db;
@@ -254,7 +278,9 @@
     .modal, .modal.wide { max-width: none; min-height: 100%; border-radius: 0; display: flex; flex-direction: column; }
     .modal-body { flex: 1; }
     .modal-foot { position: sticky; bottom: 0; background: #fff; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
-    .modal-foot .btn { padding: 11px 16px; }
+    .modal-foot { flex-wrap: wrap; }
+    .modal-foot > span { display: none; }
+    .modal-foot .btn { padding: 11px 16px; flex: 1 1 auto; text-align: center; }
     .kv { grid-template-columns: 95px 1fr; }
 
     /* Dòng sản phẩm trong đơn: tên ở trên, SL/giá ở dưới */
@@ -283,6 +309,8 @@
 </header>
 <div id="syncBar" class="sync-bar" role="status" hidden></div>
 <div id="failBar"></div>
+<div id="printArea"></div>
+<div id="backHint" aria-hidden="true">←</div>
 <div id="licenseBar" class="license-bar" hidden onclick="showTab('datafile')"></div>
 
 <!-- Màn hình khóa: chưa cấu hình email / hết hạn sử dụng -->
@@ -2330,7 +2358,7 @@ function labelCells(headers, rows) {
   var labels = headers.map(function (h) { return esc(h.replace(/^#/, '')); });
   return rows.map(function (r) {
     var i = 0;
-    return r.replace(/<td/g, function () { return '<td data-label="' + (labels[i++] || '') + '"'; });
+    return r.replace(/<td(?! colspan)/g, function () { return '<td data-label="' + (labels[i++] || '') + '"'; });
   }).join('');
 }
 /* ----- Cách nhóm danh sách: mặc định nhóm đơn theo ngày, phiếu nhập theo nhà cung cấp; nhớ lựa chọn trên trình duyệt ----- */
@@ -2406,24 +2434,117 @@ $('nav').addEventListener('click', function (e) {
   var b = e.target.closest('button'); if (!b) return;
   showTab(b.dataset.tab);
 });
-function showTab(tab) {
-  if (tab !== currentTab()) { lazyReset(); window.scrollTo(0, 0); }
+/** back: có khi quay lại tab trước (goBack) -> trả danh sách về đúng chỗ đang xem. */
+function showTab(tab, back) {
+  if (tab !== currentTab()) {
+    if (!back) goInto({ tab: currentTab(), y: window.scrollY, shown: Object.keys(LISTS).map(function (k) { return [k, LISTS[k].shown]; }) });
+    lazyReset(); window.scrollTo(0, 0);
+    if (back) back.shown.forEach(function (x) { if (LISTS[x[0]]) LISTS[x[0]].shown = x[1]; });
+  }
   document.querySelectorAll('#nav button').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
   document.querySelectorAll('main > section').forEach(function (s) { s.hidden = s.id !== 'tab-' + tab; });
   renderAll();
   if (tab === 'report') loadReport();
+  if (back) window.scrollTo(0, back.y);
 }
 function currentTab() { var b = document.querySelector('#nav button.active'); return b ? b.dataset.tab : ''; }
 
+/* ================= Quay lại màn hình trước ================= */
+// Vuốt sang phải, nút Back của điện thoại/trình duyệt: đóng cửa sổ đang mở -> về tab trước.
+// BACK: các bước để quay lại; mỗi phần tử là { tab } (về tab), { view } (về cửa sổ trước) hoặc { modal } (đóng cửa sổ).
+var BACK = [], modalView = null, modalDirty = false;
+// Mỗi bước có một mục trong lịch sử trình duyệt để nút Back dùng được. Đóng bằng nút × để lại mục thừa: lần Back sau tự bỏ qua.
+var histPos = (history.state && history.state.qlbh) || 0;
+try { history.scrollRestoration = 'manual'; } catch (e) { /* trình duyệt cũ */ }
+function histPush() { histPos++; try { history.pushState({ qlbh: histPos }, ''); } catch (e) { /* vẫn vuốt được */ } }
+function goInto(step) {
+  BACK.push(step); if (BACK.length > 20) BACK.shift();
+  if (histPos < BACK.length) histPush();
+}
+/** Trả về false nếu người dùng muốn ở lại (form đang nhập dở). */
+function goBack() {
+  var step = BACK[BACK.length - 1];
+  if (!step || !$('lockScreen').hidden) return true;
+  if (!step.tab && modalDirty && !confirm('Bỏ nội dung đang nhập?')) return false;
+  if (step.modal) { closeModal(); return true; }
+  BACK.pop();
+  if (step.tab) { showTab(step.tab, step); return true; }
+  modalView = null; $('overlay').classList.remove('open');
+  window[step.view[0]](step.view[1]);
+  if (!$('overlay').classList.contains('open')) closeModal(); // cửa sổ trước không còn mở được (vd. đơn đã trả hết nợ)
+  return true;
+}
+window.addEventListener('popstate', function (e) {
+  var pos = (e.state && e.state.qlbh) || 0, forward = pos >= histPos;
+  histPos = pos;
+  if (forward) return;
+  if (pos >= BACK.length) return history.back(); // mục thừa, hoặc đã ở màn hình đầu: lùi tiếp
+  if (!goBack()) histPush();
+});
+(function () {
+  var hint = $('backHint'), t = null, NEED = 80;
+  var iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function stop() { t = null; hint.style.cssText = ''; hint.classList.remove('ready'); }
+  /** Vùng đang cuộn ngang dở (vd. bảng rộng) hoặc ô nhập liệu: để nguyên thao tác của vùng đó. */
+  function busyArea(el) {
+    if (el.closest('input,textarea,select,.combo-list')) return true;
+    for (; el && el !== document.body; el = el.parentElement) if (el.scrollLeft > 0) return true;
+    return false;
+  }
+  document.addEventListener('touchstart', function (e) {
+    stop();
+    var p = e.touches[0];
+    if (e.touches.length > 1 || !BACK.length || !$('lockScreen').hidden || !(e.target instanceof Element) || busyArea(e.target)) return;
+    if (iOS && p.clientX < 24) return; // iPhone tự có thao tác vuốt từ mép (đi qua popstate)
+    if (window.visualViewport && visualViewport.scale > 1.05) return; // đang phóng to: vuốt là để xem
+    t = { x: p.clientX, y: p.clientY, at: Date.now(), dx: 0, on: false };
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!t) return;
+    if (e.touches.length > 1) return stop();
+    var p = e.touches[0], dx = p.clientX - t.x, dy = Math.abs(p.clientY - t.y);
+    if (!t.on) {
+      if (Math.abs(dx) < 12 && dy < 12) return;
+      if (dx < dy * 1.5) return stop(); // cuộn dọc hoặc vuốt sang trái
+      t.on = true;
+    }
+    t.dx = dx;
+    var k = Math.max(0, Math.min(1, dx / NEED));
+    hint.style.opacity = k; hint.style.transform = 'translateX(' + (-50 + 62 * k) + 'px)';
+    hint.classList.toggle('ready', dx >= NEED);
+  }, { passive: true });
+  document.addEventListener('touchend', function () {
+    var ok = t && t.on && t.dx >= NEED && Date.now() - t.at < 1500;
+    stop();
+    if (ok) goBack();
+  });
+  document.addEventListener('touchcancel', stop);
+})();
+
 /* ================= Modal ================= */
-function openModal(html, wide) {
+/** view = [tên hàm, mã]: cửa sổ xem, mở cửa sổ khác từ đây thì quay lại được. */
+function openModal(html, wide, view) {
+  enterModal(view);
   $('modal').className = 'modal' + (wide ? ' wide' : '');
   delete $('modal').dataset.order;
   $('modal').innerHTML = html;
   $('overlay').classList.add('open');
   var f = $('modal').querySelector('input:not([type=hidden]),select,textarea'); if (f) f.focus();
 }
-function closeModal() { $('overlay').classList.remove('open'); }
+function enterModal(view) {
+  if (!$('overlay').classList.contains('open')) {
+    if (!BACK.some(function (b) { return b.modal; })) goInto({ modal: true }); // đang quay lại cửa sổ trước thì bước này còn sẵn
+  } else if (modalView && String(modalView) !== String(view || '')) goInto({ view: modalView });
+  modalView = view || null; modalDirty = false;
+}
+function closeModal() {
+  $('overlay').classList.remove('open'); modalView = null; modalDirty = false;
+  var i = BACK.findIndex(function (b) { return b.modal; });
+  if (i >= 0) BACK.length = i;
+}
+['input', 'change'].forEach(function (ev) {
+  $('modal').addEventListener(ev, function (e) { if (e.target.closest('#f')) modalDirty = true; });
+});
 $('overlay').addEventListener('mousedown', function (e) { if (e.target === this) closeModal(); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
 function modalShell(title, body, foot) {
@@ -2473,6 +2594,7 @@ function sendForm(o) {
 }
 function reopenForm(d) {
   var box = $('modal');
+  enterModal(); modalDirty = true;
   box.innerHTML = ''; box.className = d.cls; delete box.dataset.order;
   d.nodes.forEach(function (n) { box.appendChild(n); });
   var f = box.querySelector('form'), note = document.createElement('div');
@@ -2962,9 +3084,11 @@ function supplierDebts() { return sumBy(S.imports, 'MaNCC', function (e) { retur
 function methodOptions() { return options(S.payMethods); }
 function payCell(o) {
   if (o.TrangThai === 'Đã hủy') return '<span class="muted">' + esc(o.ThanhToan) + '</span>';
-  return esc(o.ThanhToan) + (num(o.ConNo) > 0 ? '<br><span class="debt">Nợ ' + money(o.ConNo) + '</span>' +
+  return '<span class="pay-cell">' + esc(o.ThanhToan) + (num(o.ConNo) > 0 ? '<br><span class="debt">Nợ ' + money(o.ConNo) + '</span>' +
     ' <button class="btn sm qr-btn" title="Mã QR thanh toán đơn ' + esc(o.MaDH) + '" onclick="event.stopPropagation();openOrderQr(\'' +
-    esc(o.MaDH) + '\')">📱 QR</button>' : '');
+    esc(o.MaDH) + '\')">📱 QR</button>' +
+    ' <button class="btn sm qr-btn" title="In phiếu đơn ' + esc(o.MaDH) + ' kèm mã QR" onclick="event.stopPropagation();printOrder(\'' +
+    esc(o.MaDH) + '\')">🖨 In</button>' : '') + '</span>';
 }
 function debtCell(v) { return '<td class="num' + (v > 0 ? ' debt' : '') + '">' + money(v) + '</td>'; }
 
@@ -3176,7 +3300,7 @@ function openCustomerDetail(maKH) {
     '<button class="btn" onclick="closeModal()">Đóng</button>' +
     '<button class="btn" onclick="openCustomerForm(\'' + ma + '\')">Sửa</button>' +
     (debt > 0 ? '<button class="btn" onclick="openCollectForm(\'' + ma + '\')">Thu nợ</button>' : '') +
-    '<button class="btn primary" onclick="newOrderFor(\'' + ma + '\')">+ Tạo đơn</button>'), true);
+    '<button class="btn primary" onclick="newOrderFor(\'' + ma + '\')">+ Tạo đơn</button>'), true, ['openCustomerDetail', maKH]);
   lazyList('modal:cust', $('custOrders'), ['Mã đơn', 'Ngày', 'Kênh', '#Tổng tiền', 'Thanh toán', 'Trạng thái'], orders, maKH, function (o) {
     return '<tr class="clickable" onclick="openOrderDetail(\'' + esc(o.MaDH) + '\')"><td>' + esc(o.MaDH) + '</td><td>' + fmtDate(o.NgayDat, true) +
       '</td><td>' + esc(o.KenhBan) + '</td><td class="num">' + money(o.TongTien) + '</td><td class="wrap">' + payCell(o) +
@@ -3545,7 +3669,7 @@ function getItemsOf(ma) {
 }
 function openOrderDetail(ma) {
   var o = S.orders.find(function (x) { return x.MaDH === ma; });
-  openModal(modalShell('Đơn hàng ' + esc(ma), '<div class="empty">Đang tải…</div>', ''), true);
+  openModal(modalShell('Đơn hàng ' + esc(ma), '<div class="empty">Đang tải…</div>', ''), true, ['openOrderDetail', ma]);
   getItemsOf(ma).then(function (items) {
     var rows = items.map(function (i) {
       return '<tr><td>' + esc(i.MaSP) + '</td><td class="wrap">' + esc(i.TenSP) + '</td><td class="num">' + num(i.SoLuong) +
@@ -3579,7 +3703,6 @@ function openOrderDetail(ma) {
       '<div class="full"><label>Ghi chú</label><input name="GhiChu" value="' + esc(o.GhiChu) + '"></div></form>',
       '<button class="btn" onclick="printOrder(\'' + esc(ma) + '\')">🖨 In phiếu</button><span style="flex:1"></span>' +
       '<button class="btn" onclick="closeModal()">Đóng</button><button class="btn primary" onclick="submitOrderUpdate(this,\'' + esc(ma) + '\')">Lưu ghi chú</button>');
-    $('modal').dataset.items = JSON.stringify(items);
     $('modal').dataset.order = ma;
   }).catch(function (e) { toast(e, true); closeModal(); });
 }
@@ -3640,8 +3763,9 @@ function openOrderQr(ma) {
     '<br>Còn phải thu <b class="debt">' + money(o.ConNo) + '</b></div>' + orderQrHtml(o),
     (ready ? '<button class="btn" onclick="copyOrderPay(\'' + esc(ma) + '\')">📋 Sao chép thông tin CK</button>' +
       '<a class="btn" href="' + esc(qrUrl(num(o.ConNo), qrInfo(ma))) + '" target="_blank" rel="noopener">⬇ Ảnh QR</a>' : '') +
+    '<button class="btn" onclick="printOrder(\'' + esc(ma) + '\')">🖨 In phiếu</button>' +
     '<span style="flex:1"></span><button class="btn" onclick="openOrderDetail(\'' + esc(ma) + '\')">Chi tiết đơn</button>' +
-    '<button class="btn primary" onclick="closeModal()">Đóng</button>'));
+    '<button class="btn primary" onclick="closeModal()">Đóng</button>'), false, ['openOrderQr', ma]);
 }
 function copyOrderPay(ma) {
   var o = S.orders.find(function (x) { return x.MaDH === ma; }), text = orderPayText(o);
@@ -3710,26 +3834,52 @@ function submitOrderUpdate(btn, ma) {
     done: function () { toast('Đã lưu ghi chú đơn ' + ma); },
   });
 }
+/* ----- In phiếu: in ngay trên trang (không mở cửa sổ mới, tránh bị trình duyệt chặn) ----- */
 function printOrder(ma) {
   var o = S.orders.find(function (x) { return x.MaDH === ma; });
-  var items = S.items ? S.items.filter(function (i) { return i.MaDH === ma; }) : JSON.parse($('modal').dataset.items || '[]');
-  var w = window.open('', '_blank');
-  if (!w) return toast('Trình duyệt đã chặn cửa sổ in', true);
-  w.document.write('<html><head><meta charset="utf-8"><title>Phiếu ' + esc(ma) + '</title><style>body{font-family:sans-serif;padding:24px;max-width:700px;margin:auto}' +
-    'table{width:100%;border-collapse:collapse;margin:12px 0}td,th{border:1px solid #ccc;padding:6px;text-align:left}.r{text-align:right}</style></head><body>' +
-    '<h2>PHIẾU GIAO HÀNG ' + esc(ma) + '</h2><p>Ngày: ' + fmtDate(o.NgayDat, true) + '<br>Khách hàng: <b>' + esc(o.TenKH) + '</b> — ' + esc(o.SDT) +
-    '<br>Địa chỉ: ' + esc(o.DiaChi) + '</p><table><tr><th>Sản phẩm</th><th class="r">SL</th><th class="r">Đơn giá</th><th class="r">Thành tiền</th></tr>' +
-    items.map(function (i) { return '<tr><td>' + esc(i.TenSP) + '</td><td class="r">' + num(i.SoLuong) + '</td><td class="r">' + money(i.DonGia) + '</td><td class="r">' + money(i.ThanhTien) + '</td></tr>'; }).join('') +
-    '</table><p class="r">Tạm tính: ' + money(o.TamTinh) + '<br>Giảm giá: −' + money(o.GiamGia) + '<br>Phí ship: ' + money(o.PhiShip) +
-    '<br>Tổng cộng: ' + money(o.TongTien) + '<br>Đã thanh toán: ' + money(o.DaThu) +
-    '<br><b>Cần thu: ' + money(o.ConNo) + '</b></p>' +
-    (o.GhiChu ? '<p>Ghi chú: ' + esc(o.GhiChu) + '</p>' : '') +
-    (o.TrangThai !== 'Đã hủy' && num(o.ConNo) > 0 && bankReady()
-      ? '<div style="text-align:center;margin-top:16px"><img src="' + esc(qrUrl(num(o.ConNo), qrInfo(ma))) + '" style="width:220px" alt="QR">' +
-        '<div style="font-size:13px">Quét mã để chuyển khoản ' + money(o.ConNo) + '<br>' + esc(bankText()) + '</div></div>' : '') +
-    // Chờ ảnh QR tải xong rồi mới in
-    '<script>window.onload=function(){print()}<\/script></body></html>');
-  w.document.close();
+  if (!o) return toast('Không tìm thấy đơn ' + ma, true);
+  var due = orderQrDue(o), qr = due && bankReady() ? qrUrl(num(o.ConNo), qrInfo(ma)) : '';
+  if (due && !qr && !confirm('Chưa cấu hình tài khoản nhận tiền (tab Dữ liệu) nên phiếu không có mã QR. Vẫn in?')) return;
+  if (qr) toast('Đang chuẩn bị phiếu in…');
+  // Ảnh QR tải xong mới in; không tải được thì hỏi, không in lặng lẽ một phiếu thiếu QR
+  Promise.all([getItemsOf(ma), qr ? loadImage(qr) : false]).then(function (r) {
+    if (qr && !r[1] && !confirm('Không tải được ảnh QR (kiểm tra mạng). Vẫn in phiếu với thông tin chuyển khoản?')) return;
+    $('printArea').innerHTML = orderSlip(o, r[0], r[1] ? qr : '');
+    var img = $('printArea').querySelector('img');
+    return (img && img.decode ? img.decode().catch(function () { /* vẫn in */ }) : Promise.resolve()).then(function () {
+      var title = document.title;
+      document.title = 'Phiếu ' + ma; // tên file khi lưu PDF
+      window.addEventListener('afterprint', function () { document.title = title; }, { once: true });
+      $('toast').classList.remove('show');
+      window.print();
+    });
+  }).catch(function (e) { toast(e, true); });
+}
+function loadImage(url) {
+  return new Promise(function (done) {
+    var img = new Image(), timer = setTimeout(function () { done(false); }, 10000);
+    img.onload = function () { clearTimeout(timer); done(true); };
+    img.onerror = function () { clearTimeout(timer); done(false); };
+    img.src = url;
+  });
+}
+function orderSlip(o, items, qr) {
+  var cancelled = o.TrangThai === 'Đã hủy', line = function (k, v) { return '<div><span>' + k + '</span><span>' + v + '</span></div>'; };
+  return '<h2>PHIẾU GIAO HÀNG ' + esc(o.MaDH) + (cancelled ? ' (ĐÃ HỦY)' : '') + '</h2>' +
+    '<div>Ngày: ' + fmtDate(o.NgayDat, true) + '<br>Khách hàng: <b>' + esc(o.TenKH) + '</b>' + (o.SDT ? ' — ' + esc(o.SDT) : '') +
+    (o.DiaChi ? '<br>Địa chỉ: ' + esc(o.DiaChi) : '') + '</div>' +
+    '<table><thead><tr><th>Sản phẩm</th><th class="r">SL</th><th class="r">Đơn giá</th><th class="r">Thành tiền</th></tr></thead><tbody>' +
+    items.map(function (i) {
+      return '<tr><td>' + esc(i.TenSP) + '</td><td class="r">' + num(i.SoLuong) + '</td><td class="r">' + money(i.DonGia) + '</td><td class="r">' + money(i.ThanhTien) + '</td></tr>';
+    }).join('') + '</tbody></table>' +
+    '<div class="p-sum">' + line('Tạm tính', money(o.TamTinh)) + (num(o.GiamGia) ? line('Giảm giá', '−' + money(o.GiamGia)) : '') +
+    (num(o.PhiShip) ? line('Phí ship', money(o.PhiShip)) : '') + line('<b>Tổng cộng</b>', '<b>' + money(o.TongTien) + '</b>') +
+    (num(o.DaThu) ? line('Đã thanh toán', money(o.DaThu)) : '') +
+    (cancelled ? '' : '<div class="p-due"><span>' + (num(o.ConNo) > 0 ? 'Cần thanh toán' : 'Đã thanh toán đủ') + '</span><span>' +
+      (num(o.ConNo) > 0 ? money(o.ConNo) : '✓') + '</span></div>') + '</div>' +
+    (o.GhiChu ? '<div>Ghi chú: ' + esc(o.GhiChu) + '</div>' : '') +
+    (orderQrDue(o) && bankReady() ? '<div class="p-pay">' + (qr ? '<div>Quét mã bằng app ngân hàng để thanh toán</div><img src="' + esc(qr) + '" alt="Mã QR">' : '<div>Thông tin chuyển khoản</div>') +
+      '<div class="p-amount">' + money(o.ConNo) + '</div><div>' + esc(bankText()) + '<br>Nội dung: <b>' + esc(qrInfo(o.MaDH)) + '</b></div></div>' : '');
 }
 
 /* ================= Nhập kho & nhà cung cấp ================= */
