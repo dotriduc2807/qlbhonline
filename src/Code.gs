@@ -371,7 +371,7 @@ function trySS_() {
   }
   // File mới (lần đầu dùng, hoặc link trong danh sách vừa đổi): kiểm tra cấu trúc rồi tạo các sheet còn thiếu
   const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('DATA_CHECKED') !== lic.dataFileId && !props.getProperty('DATA_CHECKED:' + lic.dataFileId)) {
+  if (!props.getProperty('DATA_CHECKED:' + lic.dataFileId) && props.getProperty('DATA_CHECKED') !== lic.dataFileId) {
     try {
       checkLayout_(ss);
     } catch (e) {
@@ -429,7 +429,20 @@ function toClient_(v) {
 
 /** Đọc toàn bộ sheet thành mảng object; _row là số dòng thực trên sheet. */
 function readTable_(name) {
-  return tableOf_(sheet_(name).getDataRange().getValues());
+  const values = sheet_(name).getDataRange().getValues();
+  if (lastRows_) lastRows_[name] = values.length;
+  return tableOf_(values);
+}
+/**
+ * Số dòng của từng sheet đã đọc trong lần ghi hiện tại (chỉ dùng khi đang giữ khóa, xem withLock_).
+ * Hỏi lại Google Sheets sau khi đã ghi sẽ buộc nó lưu ngay lập tức, mỗi lần mất vài trăm ms:
+ * các hàm ghi vì vậy đọc hết trước, rồi mới ghi một lượt.
+ */
+let lastRows_ = null;
+function lastRow_(name) {
+  if (!lastRows_) return sheet_(name).getLastRow();
+  if (lastRows_[name] === undefined) lastRows_[name] = sheet_(name).getLastRow();
+  return lastRows_[name];
 }
 function tableOf_(values) {
   if (values.length < 2) return [];
@@ -479,9 +492,10 @@ function writeRow_(name, rowNum, obj) {
 
 function appendRows_(name, objs) {
   if (!objs.length) return;
-  const sh = sheet_(name);
-  sh.getRange(sh.getLastRow() + 1, 1, objs.length, SHEETS[name].length)
+  const last = lastRow_(name);
+  sheet_(name).getRange(last + 1, 1, objs.length, SHEETS[name].length)
     .setValues(objs.map(function (o) { return rowOf_(name, o); }));
+  if (lastRows_) lastRows_[name] = last + objs.length;
 }
 
 function findBy_(rows, field, value) {
@@ -525,9 +539,13 @@ function str_(v) {
 function withLock_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
+  lastRows_ = {};
   try {
-    return fn();
+    const result = fn();
+    SpreadsheetApp.flush(); // lưu xong mới nhả khóa: lần ghi kế tiếp luôn đọc được dữ liệu mới
+    return result;
   } finally {
+    lastRows_ = null;
     lock.releaseLock();
   }
 }
@@ -589,6 +607,7 @@ function getBootstrap(force) {
     products: t.SanPham.map(clean_),
     customers: t.KhachHang.map(clean_),
     orders: t.DonHang.map(orderOut_),
+    items: t.ChiTietDH.map(clean_), // chi tiết đơn: xem đơn và tính báo cáo ngay trên trình duyệt
     imports: t.NhapKho.map(importOut_),
     suppliers: t.NhaCungCap.map(clean_),
     receipts: t.PhieuThu.map(clean_),
@@ -977,7 +996,7 @@ function recordSupplierPayment(p) {
  * order = { MaKH?, TenKH, SDT, DiaChi, KenhBan, GiamGia, PhiShip, GhiChu,
  *           TraTruoc (số tiền khách trả ngay), HinhThuc,
  *           items: [{ MaSP, SoLuong, DonGia }] }
- * Trả về đơn vừa tạo + danh sách sản phẩm chạm mức cần nhập hàng sau khi trừ kho.
+ * Trả về mọi thứ vừa thay đổi (đơn, chi tiết, sản phẩm, khách, phiếu thu) để giao diện cập nhật tại chỗ, không phải tải lại.
  */
 function createOrder(order) {
   return withLock_(function () {
@@ -1007,9 +1026,6 @@ function createOrder(order) {
     const customers = readTable_('KhachHang');
     let cust = order.MaKH ? findBy_(customers, 'MaKH', order.MaKH) : null;
     if (!cust && str_(order.SDT)) cust = findBy_(customers, 'SDT', str_(order.SDT));
-    if (!cust) {
-      cust = saveCustomer_({ TenKH: order.TenKH, SDT: order.SDT, DiaChi: order.DiaChi }, customers);
-    }
 
     const subtotal = lines.reduce(function (s, l) { return s + l.ThanhTien; }, 0);
     const discount = num_(order.GiamGia);
@@ -1019,7 +1035,14 @@ function createOrder(order) {
     const prepaid = num_(order.TraTruoc);
     if (prepaid < 0) throw new Error('Số tiền khách trả không được âm.');
     if (prepaid > total) throw new Error('Khách trả (' + money_(prepaid) + ') nhiều hơn tổng đơn (' + money_(total) + ').');
+    // Đọc hết trước khi ghi (xem lastRows_)
     const orders = readTable_('DonHang');
+    const maPT = prepaid > 0 ? nextId_(readTable_('PhieuThu'), 'MaPT', 'PT', 5) : '';
+    lastRow_('ChiTietDH');
+    let newCustomer = null;
+    if (!cust) {
+      cust = newCustomer = saveCustomer_({ TenKH: order.TenKH, SDT: order.SDT, DiaChi: order.DiaChi }, customers);
+    }
     const header = {
       MaDH: nextId_(orders, 'MaDH', 'DH', 5),
       NgayDat: new Date(),
@@ -1039,20 +1062,28 @@ function createOrder(order) {
     };
 
     appendRows_('DonHang', [header]);
-    appendRows_('ChiTietDH', lines.map(function (l) { return Object.assign({ MaDH: header.MaDH }, l); }));
+    const orderItems = lines.map(function (l) { return Object.assign({ MaDH: header.MaDH }, l); });
+    appendRows_('ChiTietDH', orderItems);
     adjustStock_(products, need, -1);
+    let receipt = null;
     if (prepaid > 0) {
-      appendRows_('PhieuThu', [{
-        MaPT: nextId_(readTable_('PhieuThu'), 'MaPT', 'PT', 5), NgayThu: new Date(), MaKH: cust.MaKH,
+      receipt = {
+        MaPT: maPT, NgayThu: new Date(), MaKH: cust.MaKH,
         TenKH: header.TenKH, MaDH: header.MaDH, SoTien: prepaid,
         HinhThuc: str_(order.HinhThuc) || PAY_METHODS[0], GhiChu: 'Thu khi tạo đơn',
-      }]);
+      };
+      appendRows_('PhieuThu', [receipt]);
+      receipt = clean_(receipt);
     }
 
     header.NgayDat = toClient_(header.NgayDat);
     return {
       order: Object.assign(header, { ConNo: total - prepaid }),
-      lowStock: lowStockOf_(products, getSettings_(), Object.keys(need)),
+      items: orderItems,
+      products: Object.keys(need).map(function (ma) { return clean_(findBy_(products, 'MaSP', ma)); }),
+      customer: newCustomer ? clean_(newCustomer) : null,
+      receipt: receipt,
+      lowStock: [], // giao diện tự tính từ products (đỡ một lần đọc sheet CaiDat)
     };
   });
 }
@@ -1072,13 +1103,13 @@ function adjustStock_(products, qtyByCode, sign) {
     changed = true;
   });
   if (changed) {
-    const sh = sheet_('SanPham');
     const col = SHEETS.SanPham.indexOf('TonKho') + 1;
-    const last = sh.getLastRow();
+    const last = lastRow_('SanPham');
     if (last >= 2) {
-      const values = sh.getRange(2, col, last - 1, 1).getValues();
+      const values = [];
+      for (let r = 2; r <= last; r++) values.push(['']); // dòng không có trong products là dòng trống
       products.forEach(function (p) { values[p._row - 2][0] = p.TonKho; });
-      sh.getRange(2, col, last - 1, 1).setValues(values);
+      sheet_('SanPham').getRange(2, col, last - 1, 1).setValues(values);
     }
   }
   return missing;
@@ -1167,12 +1198,15 @@ function importStock(e) {
     let sup = e.MaNCC ? findBy_(suppliers, 'MaNCC', e.MaNCC) : null;
     const supName = str_(e.NhaCungCap);
     if (!sup && supName) sup = suppliers.filter(function (s) { return sameText_(s.TenNCC, supName); })[0] || null;
+    if (!sup && !supName && paid < total) throw new Error('Nhập hàng ghi nợ phải chọn nhà cung cấp.');
+    // Đọc hết trước khi ghi (xem lastRows_)
+    const maPN = nextId_(readTable_('NhapKho'), 'MaPN', 'PN', 5);
+    const maPC = (sup || supName) && paid > 0 ? nextId_(readTable_('PhieuChi'), 'MaPC', 'PC', 5) : '';
     let createdSupplier = null;
     if (!sup && supName) sup = createdSupplier = saveSupplier_({ TenNCC: supName }, suppliers);
-    if (!sup && paid < total) throw new Error('Nhập hàng ghi nợ phải chọn nhà cung cấp.');
 
     const entry = {
-      MaPN: nextId_(readTable_('NhapKho'), 'MaPN', 'PN', 5),
+      MaPN: maPN,
       NgayNhap: new Date(),
       MaSP: p.MaSP,
       TenSP: p.TenSP,
@@ -1189,7 +1223,7 @@ function importStock(e) {
     let payout = null;
     if (sup && paid > 0) {
       payout = {
-        MaPC: nextId_(readTable_('PhieuChi'), 'MaPC', 'PC', 5), NgayChi: new Date(), MaNCC: sup.MaNCC,
+        MaPC: maPC, NgayChi: new Date(), MaNCC: sup.MaNCC,
         TenNCC: sup.TenNCC, MaPN: entry.MaPN, SoTien: paid, HinhThuc: str_(e.HinhThuc) || PAY_METHODS[0],
         GhiChu: 'Trả khi nhập hàng',
       };
